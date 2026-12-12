@@ -1430,6 +1430,24 @@ const MockRoom = {
   }
 };
 
+// Liveness watchdog for PeerRoom links. A WebRTC data channel that dies abruptly (tab closed, browser killed,
+// network lost) often never fires 'close', so each side pings the other and treats a link that stays silent
+// longer than TIMEOUT_MS as gone. Anything received on a link counts as a sign of life.
+const Heartbeat = {
+  PING_MS: 1000,     // how often each side checks links and the host pings joiners
+  TIMEOUT_MS: 8000,  // silence longer than this drops the link (hiccups shorter than this are tolerated)
+  create(timeoutMs=this.TIMEOUT_MS, now=()=>Date.now()){
+    const seen=new Map();
+    return {
+      touch(id){ seen.set(id,now()); },
+      drop(id){ seen.delete(id); },
+      has(id){ return seen.has(id); },
+      // ids silent for longer than the timeout
+      expired(){ const t=now(); return [...seen].filter(([,v])=>t-v>timeoutMs).map(([k])=>k); }
+    };
+  }
+};
+
 // Used when the game runs as a normal web page (not inside Claude): browsers connect directly over WebRTC
 // through the free PeerJS service. The host's browser is the hub; it relays everyone's presence like a room.
 const PeerRoom = {
@@ -1451,16 +1469,26 @@ const PeerRoom = {
     });
     const mk=(id,presence,me)=>Object.freeze({peer:id,presence:Object.freeze(presence||{}),sameTab:me,isMe:me,kind:'viewer',guest:false,by:null,updatedAt:Date.now()});
     let list=new Map([[myId,mk(myId,{},true)]]); const hs=[]; const conns=new Map(); let hostConn=null; let closed=false;
+    const hb=Heartbeat.create(); let hbTimer=null;
     const snap=()=>Object.freeze([...list.values()]);
     const fire=(joined=[],left=[])=>{ const ps=snap(); for(const h of hs.slice()){ try{ h({peers:ps,joined,left,updated:[]}); }catch(e){ console.error(e); } } };
     const broadcast=()=>{ const data={t:'peers',list:[...list.values()].map(p=>({peer:p.peer,presence:p.presence}))}; for(const c of conns.values()) if(c.open){ try{ c.send(data); }catch(e){} } };
     if(isHost){
+      const gone=c=>{ if(conns.get(c.peer)!==c) return; conns.delete(c.peer); hb.drop(c.peer); const p=list.get(c.peer); list.delete(c.peer); try{ c.close(); }catch(e){} fire([],p?[p]:[]); broadcast(); };
       peer.on('connection',c=>{
-        c.on('open',()=>{ conns.set(c.peer,c); list.set(c.peer,mk(c.peer,{},false)); fire([list.get(c.peer)]); broadcast(); });
-        c.on('data',m=>{ if(m&&m.t==='p'&&m.presence&&typeof m.presence==='object'){ list.set(c.peer,mk(c.peer,m.presence,false)); fire(); broadcast(); } });
-        const gone=()=>{ if(!conns.has(c.peer)) return; conns.delete(c.peer); const p=list.get(c.peer); list.delete(c.peer); fire([],p?[p]:[]); broadcast(); };
-        c.on('close',gone); c.on('error',gone);
+        c.on('open',()=>{ conns.set(c.peer,c); hb.touch(c.peer); list.set(c.peer,mk(c.peer,{},false)); fire([list.get(c.peer)]); broadcast(); });
+        c.on('data',m=>{
+          if(conns.get(c.peer)!==c) return;
+          hb.touch(c.peer);
+          if(m&&m.t==='p'&&m.presence&&typeof m.presence==='object'){ list.set(c.peer,mk(c.peer,m.presence,false)); fire(); broadcast(); }
+        });
+        c.on('close',()=>gone(c)); c.on('error',()=>gone(c));
       });
+      hbTimer=setInterval(()=>{
+        if(closed) return;
+        for(const id of hb.expired()){ const c=conns.get(id); if(c) gone(c); else hb.drop(id); }
+        for(const c of conns.values()) if(c.open){ try{ c.send({t:'ping'}); }catch(e){} }
+      },Heartbeat.PING_MS);
     } else {
       hostConn=peer.connect(name,{reliable:true});
       await new Promise((res,rej)=>{
@@ -1468,7 +1496,14 @@ const PeerRoom = {
         hostConn.on('open',()=>{ clearTimeout(t); res(); });
         peer.on('error',e=>{ if(e&&e.type==='peer-unavailable'){ clearTimeout(t); rej(new Error('nohost')); } });
       }).catch(e=>{ peer.destroy(); throw e; });
+      let hostGoneDone=false;
+      const hostGone=()=>{ if(closed||hostGoneDone) return; hostGoneDone=true; clearInterval(hbTimer); try{ hostConn.close(); }catch(e){} const left=[...list.values()].filter(p=>p.peer!==myId); list=new Map([[myId,list.get(myId)]]); fire([],left); };
+      hb.touch(name);
+      hbTimer=setInterval(()=>{ if(closed) return; if(hb.expired().length) hostGone(); },Heartbeat.PING_MS);
       hostConn.on('data',m=>{
+        if(hostGoneDone) return;
+        hb.touch(name);
+        if(m&&m.t==='ping'){ if(hostConn.open){ try{ hostConn.send({t:'pong'}); }catch(e){} } return; }
         if(!(m&&m.t==='peers'&&Array.isArray(m.list))) return;
         const old=list; const next=new Map();
         for(const q of m.list){ if(!q||typeof q.peer!=='string') continue; next.set(q.peer, q.peer===myId ? old.get(myId) : (old.get(q.peer)&&old.get(q.peer).presence===q.presence?old.get(q.peer):mk(q.peer,q.presence,false))); }
@@ -1476,7 +1511,7 @@ const PeerRoom = {
         const left=[...old.values()].filter(p=>!next.has(p.peer)); const joined=[...next.values()].filter(p=>!old.has(p.peer));
         list=next; fire(joined,left);
       });
-      hostConn.on('close',()=>{ if(closed) return; const left=[...list.values()].filter(p=>p.peer!==myId); list=new Map([[myId,list.get(myId)]]); fire([],left); });
+      hostConn.on('close',hostGone); hostConn.on('error',hostGone);
     }
     return { name,
       presence(patch){
@@ -1489,7 +1524,7 @@ const PeerRoom = {
       onPeers(h){ hs.push(h); setTimeout(()=>h({peers:snap(),joined:snap(),left:[],updated:[]}),0); return ()=>{ const i=hs.indexOf(h); if(i>=0) hs.splice(i,1); }; },
       connected:()=>!peer.destroyed,
       onConnection(h){ setTimeout(()=>h(true),0); return ()=>{}; },
-      async leave(){ closed=true; hs.length=0; try{ peer.destroy(); }catch(e){} }
+      async leave(){ closed=true; clearInterval(hbTimer); hs.length=0; try{ peer.destroy(); }catch(e){} }
     };
   }
 };
@@ -2282,7 +2317,7 @@ UI.init();
 Game.setup=UI.ui.setup; Game.opts=UI.prefSettings(); Game.s=newState(UI.ui.setup,Game.opts.map); for(const p of Game.s.players) Game.refill(p.id);
 Game.s.log.push({t:1,who:-1,text:'Set up a match: play on this device, host an online game, or join one with a code.'});
 UI.onNewGame(); UI.render();
-window.__gb={Game,Board,Planner,Agent,UI,Cards,Net};
+window.__gb={Game,Board,Planner,Agent,UI,Cards,Net,Heartbeat};
 </script>
 
 </body></html>
