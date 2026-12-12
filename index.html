@@ -8,7 +8,12 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
 <style>
-/* Layout: three-column war table (turn + players | battlefield | dice & log) over a full-width hand; stacks to one column on phones. Single committed dark look. */
+/* Layout. Regions carry stable test hooks: data-region="players|board|turn|actions|hand|log".
+   - Base (tablets, short or narrow windows): a flowing page, board beside turn/players/actions, hand and log below.
+   - Phones (max-width 760px): one column.
+   - Desktop fit (see "desktop fit" block, min 1240x620): the game fills exactly one screen. Players | board | turn + actions,
+     with the hand (card prompt + cards) across the bottom and the collapsed battle log bar under it. Nothing scrolls.
+   Single committed dark look. */
 :root{
   color-scheme: dark;
   --bg:#140d08; --bg2:#1a120c; --panel:#22170f; --panel2:#2b1e14; --line:#3f2d1d; --line2:#5a4129;
@@ -19,6 +24,11 @@
   --font-d:'Cinzel', 'Trajan Pro', Georgia, serif;
   --font-b:'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --r:12px;
+  --logbar:42px;          /* height of the collapsed battle log bar */
+  --col-l:236px;          /* players column (desktop fit) */
+  --col-r:256px;          /* turn + actions column (desktop fit) */
+  --die:64px;             /* dice cube size */
+  --card-w:126px; --card-h:180px;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -27,12 +37,13 @@ body{margin:0;background:radial-gradient(1200px 700px at 50% -10%, #3a2412 0%, t
 button,input,select{font-family:inherit}
 button{cursor:pointer}
 button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
-.app{max-width:1440px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-block:12px 24px}
+.app{max-width:1600px;margin:0 auto;padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px));padding-bottom:env(safe-area-inset-bottom,0px)}
+.stage{padding-top:10px}
 
 /* top bar */
-.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:4px 12px;flex-wrap:wrap}
+.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-block:0 10px;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px}
-.brand-mark{width:34px;height:34px;border-radius:9px;background:conic-gradient(from 45deg,var(--gold),#8a5a1c,var(--gold2),#8a5a1c,var(--gold));display:grid;place-items:center;color:#1a1206;font-family:var(--font-d);font-weight:800;box-shadow:0 0 18px #d9a84555}
+.brand-mark{width:34px;height:34px;border-radius:9px;flex:none;background:conic-gradient(from 45deg,var(--gold),#8a5a1c,var(--gold2),#8a5a1c,var(--gold));display:grid;place-items:center;color:#1a1206;font-family:var(--font-d);font-weight:800;box-shadow:0 0 18px #d9a84555}
 .brand h1{font-family:var(--font-d);font-size:20px;margin:0;letter-spacing:.06em}
 .brand small{display:block;color:var(--muted);font-size:11px;letter-spacing:.14em;text-transform:uppercase}
 .match-meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -50,60 +61,64 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 .btn.ghost{background:transparent}
 .btn.sm{padding:6px 10px;font-size:12px}
 
-/* main grid */
-.layout{display:grid;grid-template-columns:280px minmax(0,1fr) 290px;grid-template-areas:"turn board dice" "players board log" "hand hand hand";grid-template-rows:auto 1fr auto;gap:14px;align-items:start}
-.a-turn{grid-area:turn}.a-players{grid-area:players;display:flex;flex-direction:column;gap:10px}.a-board{grid-area:board}.a-dice{grid-area:dice}.a-log{grid-area:log}.a-hand{grid-area:hand}
+/* main grid (base: flowing page; the desktop fit block below turns it into a one-screen table) */
+.layout{display:grid;grid-template-columns:250px minmax(0,1fr);grid-template-areas:"turn board" "players board" "actions board" "hand hand";grid-template-rows:auto auto 1fr auto;gap:14px;align-items:start}
+.a-side{display:contents}
+.a-turn{grid-area:turn}.a-players{grid-area:players;display:flex;flex-direction:column;gap:8px;min-height:0}.a-board{grid-area:board}.a-actions{grid-area:actions}.a-hand{grid-area:hand}
 .panel{background:linear-gradient(180deg,var(--panel),#1b120b);border:1px solid var(--line);border-radius:var(--r);padding:14px;min-width:0}
 .panel h3{margin:0 0 10px;font-family:var(--font-d);font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:700}
 
 /* player panels */
-.pp{position:relative;overflow:hidden;padding:12px}
-.pp::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--pc)}
+/* compact player block: avatar, name + tag, status | HP bar with shield | one small secondary line (position, hand, deck, discard, badges) */
+.pp{position:relative;overflow:hidden;padding:9px 10px 8px;flex:none}
+.pp::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--pc)}
 .pp.active{box-shadow:0 0 0 1px var(--pc),0 0 24px -6px var(--pc)}
 .pp.dead{opacity:.45;filter:grayscale(.7)}
-.pp-head{display:flex;gap:10px;align-items:center;margin-bottom:8px}
+.pp-head{display:flex;gap:8px;align-items:center;margin-bottom:6px}
 .avatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-family:var(--font-d);font-weight:800;font-size:16px;color:#fff;background:radial-gradient(circle at 30% 30%,var(--pc2),var(--pc) 55%,#0006);box-shadow:0 0 0 2px #0008,0 0 0 3px var(--pc);flex:none}
+.pp .avatar{width:28px;height:28px;font-size:13px}
 .pp-id{min-width:0;flex:1}
-.pp-name{font-weight:700;font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;word-break:break-word}
+.pp-name{font-weight:700;font-size:13.5px;display:flex;align-items:center;gap:6px;min-width:0}
+.pp-name .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.pp-name .tag{flex:none}
+.pp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:5px;font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums}
+.pp-meta b{color:var(--muted);font-weight:600}
+.pp-meta .badge{font-size:10px;padding:0 5px}
 .tag{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 6px;border-radius:5px;background:#1a110a;border:1px solid var(--line2);color:var(--muted)}
 .tag.human{color:var(--pc2);border-color:var(--pc)}
-.pp-sub{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;min-height:17px}
+.pp-sub{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:6px;min-height:16px;white-space:nowrap;overflow:hidden}
 .thinking{color:var(--gold2)}
 .thinking i{display:inline-block;width:4px;height:4px;border-radius:50%;background:currentColor;margin-left:2px;animation:blink 1s infinite}
 .thinking i:nth-child(2){animation-delay:.2s}.thinking i:nth-child(3){animation-delay:.4s}
 @keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
-.hpbar{position:relative;height:16px;border-radius:8px;background:#120b06;border:1px solid var(--line);overflow:hidden}
+.hpbar{position:relative;height:15px;border-radius:8px;background:#120b06;border:1px solid var(--line);overflow:hidden}
 .hpbar .fill{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,color-mix(in srgb,var(--pc) 70%,#000),var(--pc));transition:width .4s}
 .hpbar .sh{position:absolute;inset:0 auto 0 0;background:repeating-linear-gradient(45deg,#46d6e0aa 0 6px,#46d6e055 6px 12px);transition:width .4s,left .4s}
 .hpbar span{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;font-weight:700;text-shadow:0 1px 2px #000;font-variant-numeric:tabular-nums}
-.mstats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:8px}
-.mstats div{background:#1a110a;border:1px solid var(--line);border-radius:7px;padding:4px 6px}
-.mstats label{display:block;font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim)}
-.mstats b{font-size:13px;font-variant-numeric:tabular-nums}
-.backs{display:flex;gap:2px;margin-top:8px;align-items:center}
-.backs i{width:12px;height:17px;border-radius:2px;background:repeating-linear-gradient(45deg,#3a1d22 0 3px,#2a1418 3px 6px);border:1px solid #7a3a3a}
-.backs span{font-size:10px;color:var(--dim);margin-left:6px}
-.badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.badges:empty{display:none}
 .badge{font-size:11px;padding:2px 7px;border-radius:6px;border:1px solid var(--line2);color:var(--muted)}
 .badge.rv{color:#ffd97a;border-color:#8a6a24}.badge.sk{color:#c7a8ff;border-color:#5b3fa0}.badge.shd{color:var(--cyan);border-color:#22707a}.badge.ko{color:var(--red2);border-color:#8a3a35}
 
 /* turn box */
-.turnwho{font-family:var(--font-d);font-size:18px;font-weight:700;margin-bottom:2px;color:var(--tc)}
-.phase{color:var(--muted);font-size:12px;margin-bottom:10px}
-.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.step{text-align:center;font-size:11px;padding:6px 2px;border-radius:8px;background:#1a110a;border:1px solid var(--line);color:var(--dim)}
+.a-turn{padding:12px 14px}
+.a-turn.flash{animation:turnflash 1.2s ease-out}
+@keyframes turnflash{0%{box-shadow:0 0 0 2px var(--gold2),0 0 30px -4px var(--gold)}100%{box-shadow:0 0 0 0 transparent}}
+.turn-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.turn-head h3{margin:0}
+.turnwho{font-family:var(--font-d);font-size:18px;font-weight:700;line-height:1.25;color:var(--tc);overflow-wrap:anywhere}
+.phase{color:var(--muted);font-size:12px;margin-bottom:8px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+.step{text-align:center;font-size:11px;padding:5px 2px;border-radius:8px;background:#1a110a;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
 .step.done{color:var(--green);border-color:#2b6b4a;background:#10221a}
 .step.now{color:var(--gold2);border-color:#8a6a24}
-.order{display:flex;gap:6px;margin-top:10px;align-items:center;flex-wrap:wrap;font-size:11px;color:var(--dim)}
-.order span{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff;background:var(--pc);opacity:.55}
+.order{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.order span{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:800;color:#fff;background:var(--pc);opacity:.55}
 .order span.now{opacity:1;box-shadow:0 0 0 2px #000,0 0 0 3px var(--pc)}
 .order span.ko{opacity:.2;text-decoration:line-through}
-.bigtimer{display:flex;align-items:center;gap:14px;margin:-4px 0 14px;padding:10px 14px;border-radius:12px;background:#1a110a;border:1px solid #8a6a24;box-shadow:0 0 18px -8px var(--gold)}
-.bt-num{font-family:var(--font-d);font-weight:800;font-size:44px;line-height:1;color:var(--gold2);font-variant-numeric:tabular-nums;min-width:2ch;text-align:center}
+.bigtimer{display:flex;align-items:center;gap:12px;margin-top:10px;padding:6px 12px;border-radius:10px;background:#1a110a;border:1px solid #8a6a24;box-shadow:0 0 18px -8px var(--gold)}
+.bt-num{font-family:var(--font-d);font-weight:800;font-size:30px;line-height:1;color:var(--gold2);font-variant-numeric:tabular-nums;min-width:2ch;text-align:center}
 .bt-side{flex:1;min-width:0}
-.bt-label{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px;text-transform:uppercase;letter-spacing:.1em}
-.timer{height:12px;border-radius:6px;background:#120b06;overflow:hidden;border:1px solid var(--line)}
+.bt-label{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:5px;text-transform:uppercase;letter-spacing:.1em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.timer{height:10px;border-radius:6px;background:#120b06;overflow:hidden;border:1px solid var(--line)}
 .timer div{height:100%;background:linear-gradient(90deg,var(--gold),var(--gold2));width:100%;transition:width .25s linear}
 .bigtimer.low{border-color:var(--red);box-shadow:0 0 22px -4px var(--red);animation:urgent .8s ease-in-out infinite}
 .bigtimer.low .bt-num{color:var(--red2)}
@@ -220,39 +235,52 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 .reveal .card{pointer-events:none;box-shadow:0 20px 50px #000,0 0 40px -6px var(--cc)}
 .bigback{width:90px;height:130px;border-radius:10px;background:repeating-linear-gradient(45deg,#3a1d22 0 6px,#2a1418 6px 12px);border:1px solid #7a3a3a}
 
-/* dice panel */
-.dice-row{display:flex;align-items:center;gap:16px}
-.scene{width:72px;height:72px;perspective:420px;flex:none}
+/* actions panel: dice + Roll / Pass move / Draw card & end turn */
+.a-actions{padding:12px 14px}
+.dice-row{display:flex;align-items:center;gap:14px}
+.scene{width:var(--die);height:var(--die);perspective:420px;flex:none}
 .cube{width:100%;height:100%;position:relative;transform-style:preserve-3d;transition:transform 1.1s cubic-bezier(.15,.85,.25,1)}
-.face{position:absolute;inset:0;border-radius:12px;background:linear-gradient(145deg,#f7f1e3,#d8ceb6);border:1px solid #b8ac90;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:9px;box-shadow:inset 0 0 10px #0003;backface-visibility:hidden}
-.face i{width:11px;height:11px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#7a1e1e,#2a0808);place-self:center;visibility:hidden}
+.face{position:absolute;inset:0;border-radius:calc(var(--die) / 6);background:linear-gradient(145deg,#f7f1e3,#d8ceb6);border:1px solid #b8ac90;display:grid;grid-template:repeat(3,1fr)/repeat(3,1fr);padding:calc(var(--die) / 8);box-shadow:inset 0 0 10px #0003;backface-visibility:hidden}
+.face i{width:calc(var(--die) / 6.5);height:calc(var(--die) / 6.5);border-radius:50%;background:radial-gradient(circle at 35% 35%,#7a1e1e,#2a0808);place-self:center;visibility:hidden}
 .face i.on{visibility:visible}
-.f1{transform:rotateY(0deg) translateZ(36px)}.f6{transform:rotateY(180deg) translateZ(36px)}
-.f2{transform:rotateY(90deg) translateZ(36px)}.f5{transform:rotateY(-90deg) translateZ(36px)}
-.f3{transform:rotateX(90deg) translateZ(36px)}.f4{transform:rotateX(-90deg) translateZ(36px)}
+.f1{transform:rotateY(0deg) translateZ(calc(var(--die) / 2))}.f6{transform:rotateY(180deg) translateZ(calc(var(--die) / 2))}
+.f2{transform:rotateY(90deg) translateZ(calc(var(--die) / 2))}.f5{transform:rotateY(-90deg) translateZ(calc(var(--die) / 2))}
+.f3{transform:rotateX(90deg) translateZ(calc(var(--die) / 2))}.f4{transform:rotateX(-90deg) translateZ(calc(var(--die) / 2))}
 .dice-info{flex:1;min-width:0}
-.dice-big{font-family:var(--font-d);font-size:26px;font-weight:800;color:var(--gold2);font-variant-numeric:tabular-nums}
+.dice-big{font-family:var(--font-d);font-size:26px;font-weight:800;line-height:1.15;color:var(--gold2);font-variant-numeric:tabular-nums}
 .dice-sub{font-size:12px;color:var(--muted)}
 .ctrls{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.ctrls .btn{width:100%}
+.ctrls .btn{width:100%;padding-inline:8px}
 .ctrls .wide{grid-column:1/-1}
 
-/* log */
-.log{max-height:380px;overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding-right:4px;scrollbar-width:thin}
-.log div{font-size:12px;padding:5px 8px;border-radius:6px;background:#1a110a;border-left:3px solid var(--gold);color:#cfcab9}
+/* battle log: a one-line bar (label, count, newest entry) that expands below the game area */
+.a-log{margin-top:4px}
+.log-toggle{display:flex;align-items:center;gap:10px;width:100%;height:var(--logbar);padding:0 14px;border:1px solid var(--line);border-radius:10px 10px 0 0;background:linear-gradient(180deg,var(--panel),#1b120b);color:var(--text);font-size:12.5px;text-align:left}
+.log-toggle:hover{border-color:var(--line2)}
+.log-toggle[aria-expanded="true"]{border-radius:10px 10px 0 0;border-bottom-color:transparent}
+.log-title{font-family:var(--font-d);font-size:12px;font-weight:700;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);flex:none}
+.log-count{flex:none;min-width:22px;padding:1px 7px;border-radius:999px;background:var(--panel2);border:1px solid var(--line2);font-size:11px;font-weight:700;color:var(--gold2);text-align:center;font-variant-numeric:tabular-nums}
+.log-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#cfcab9}
+.log-preview em{font-style:normal;color:var(--dim);font-size:10.5px;margin-right:6px;font-variant-numeric:tabular-nums}
+.log-chev{flex:none;width:9px;height:9px;border-right:2px solid var(--muted);border-bottom:2px solid var(--muted);transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+.log-toggle[aria-expanded="true"] .log-chev{transform:translateY(2px) rotate(-135deg)}
+.log{max-height:min(420px,60vh);overflow-y:auto;display:flex;flex-direction:column;gap:4px;padding:10px 10px 12px;scrollbar-width:thin;border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;background:#160f09;margin-bottom:12px}
+.log div{font-size:12px;padding:5px 8px;border-radius:6px;background:#1a110a;border-left:3px solid var(--gold);color:#cfcab9;flex:none}
 .log div.sys{color:var(--gold2)}
 .log div em{font-style:normal;color:var(--dim);font-size:10px;margin-right:6px;font-variant-numeric:tabular-nums}
 
-/* hand */
-.handzone{display:flex;flex-direction:column;gap:10px}
+/* hand region: card prompt (who's hand, hints, card buttons) + the cards */
+.handzone{display:flex;flex-direction:column;gap:10px;min-width:0}
+.hand-side{display:flex;flex-direction:column;gap:6px;min-width:0}
 .hand-owner{font-size:12px;color:var(--muted);text-align:center}
+.hand-owner:empty{display:none}
 .hand-owner b{color:var(--hc,var(--text))}
-.actionbar{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;min-height:44px;padding:8px 12px;border-radius:12px;background:#1a120b;border:1px solid var(--line)}
+.actionbar{display:flex;align-items:center;justify-content:center;gap:8px 10px;flex-wrap:wrap;min-height:44px;padding:8px 12px;border-radius:12px;background:#1a120b;border:1px solid var(--line)}
 .actionbar .hint{color:var(--muted);font-size:13px;text-align:center}
 .actionbar .hint b{color:var(--gold2)}
-.hand{display:flex;gap:10px;justify-content:center;flex-wrap:nowrap;overflow-x:auto;padding:12px 6px 10px;scrollbar-width:thin;min-height:120px;align-items:center}
+.hand{display:flex;gap:10px;justify-content:center;justify-content:safe center;flex-wrap:nowrap;overflow-x:auto;padding:14px 6px 8px;scrollbar-width:thin;min-height:120px;align-items:center;min-width:0}
 .hand .empty{color:var(--dim);font-size:13px}
-.card{--cc:var(--gold);position:relative;flex:none;width:126px;height:180px;border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px;background:linear-gradient(170deg,color-mix(in srgb,var(--cc) 28%,#2a1c12) 0%,#20150d 45%,#160e08 100%);border:1px solid color-mix(in srgb,var(--cc) 55%,#3f2d1d);box-shadow:0 6px 16px #0009,inset 0 1px 0 #ffffff14;transition:transform .18s,box-shadow .18s,opacity .2s;text-align:left;color:var(--text);user-select:none}
+.card{--cc:var(--gold);position:relative;flex:none;width:var(--card-w);height:var(--card-h);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:4px;background:linear-gradient(170deg,color-mix(in srgb,var(--cc) 28%,#2a1c12) 0%,#20150d 45%,#160e08 100%);border:1px solid color-mix(in srgb,var(--cc) 55%,#3f2d1d);box-shadow:0 6px 16px #0009,inset 0 1px 0 #ffffff14;transition:transform .18s,box-shadow .18s,opacity .2s;text-align:left;color:var(--text);user-select:none}
 .hand .card{cursor:pointer}
 .hand .card:hover{transform:translateY(-6px)}
 .card.sel{transform:translateY(-12px) !important;box-shadow:0 0 0 2px var(--cc),0 14px 30px -6px var(--cc)}
@@ -356,26 +384,47 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 .toast.out{opacity:0;transform:translateY(-8px);transition:all .3s}
 @keyframes tin{from{opacity:0;transform:translateY(-10px)}}
 
-@media (max-width:1120px){
-  .layout{grid-template-columns:250px minmax(0,1fr);grid-template-areas:"turn board" "players board" "dice board" "hand hand" "log log";grid-template-rows:auto auto 1fr auto auto}
+/* desktop fit: the whole match fits one screen (board in the middle, nothing below the fold).
+   The stage is exactly the viewport minus the collapsed log bar; grid row 1 takes what is left after the top bar and hand. */
+@media (min-width:1240px) and (min-height:620px){
+  .stage{height:calc(100vh - var(--logbar));height:calc(100dvh - var(--logbar));display:flex;flex-direction:column;padding-top:8px}
+  .topbar{flex:none;padding-bottom:8px}
+  .brand-mark{width:30px;height:30px}
+  .brand h1{font-size:18px}
+  /* the hand row is exactly one card tall (plus room for the selected card to lift) so the board, not the hand, absorbs height changes */
+  .layout{flex:1;min-height:0;grid-template-columns:var(--col-l) minmax(0,1fr) var(--col-r);grid-template-areas:"players board side" "hand hand hand";grid-template-rows:minmax(0,1fr) calc(var(--card-h) + 22px);gap:10px 14px;align-items:stretch;padding-bottom:8px}
+  /* side columns scroll on their own only if a crowded match ever outgrows them; the padding keeps the active glow visible */
+  .a-players,.a-side{overflow-y:auto;scrollbar-width:thin;padding:4px;margin:-4px}
+  .a-side{grid-area:side;display:flex;flex-direction:column;gap:10px;min-height:0}
+  .a-turn,.a-actions{flex:none}
+  .a-board{container-type:size;display:grid;place-items:center;min-height:0;min-width:0}
+  .board-frame{width:min(100cqw,100cqh,880px)}
+  .a-hand{flex-direction:row;align-items:center;gap:14px}
+  .a-hand{min-height:0}
+  .hand-side{flex:0 0 var(--col-l);align-self:stretch;justify-content:center;justify-content:safe center;min-height:0;overflow-y:auto;scrollbar-width:thin}
+  .actionbar{flex:none;gap:6px 8px;padding:8px 10px}
+  .actionbar .hint{font-size:12.5px}
+  .actionbar .btn{padding:6px 10px;font-size:12px}
+  .hand{flex:1;align-self:stretch;padding:14px 6px 6px}
+  .a-log{margin-top:0}
 }
 @media (max-width:760px){
-  .layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"turn" "players" "board" "dice" "hand" "log";grid-template-rows:none;gap:10px}
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"turn" "players" "board" "actions" "hand";grid-template-rows:none;gap:10px}
   .a-players{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .pp{padding:10px}
-  .pp .mstats,.pp .backs{display:none}
-  .avatar{width:28px;height:28px;font-size:13px}
-  .pp-name{font-size:13px}
+  .pp{padding:8px 9px}
+  .pp-name{font-size:13px;flex-wrap:wrap}
+  .pp-name .nm{white-space:normal;overflow-wrap:anywhere}
   .board-frame{width:100%;padding:18px 4px 4px 16px}
   .lbl-cols{left:16px;right:4px;top:3px}.lbl-rows{top:18px;bottom:4px;left:2px}
   .hand{justify-content:flex-start}
-  .card{width:112px;height:168px}
+  :root{--card-w:112px;--card-h:168px}
   .seat{grid-template-columns:1fr auto}
   .seat .seat-opt{grid-column:1/-1}
   .dialog{padding:20px}
   .dialog h2{font-size:24px}
   .tabs button{font-size:12px;padding:8px 4px}
   .log{max-height:240px}
+  .log-preview{font-size:12px}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.05s !important}
@@ -386,21 +435,20 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 <body>
 
 <div class="app">
+ <div class="stage">
   <header class="topbar">
     <div class="brand"><div class="brand-mark">G</div><div><h1>Gridbound Duel</h1><small id="modeLabel">Local match · 8×8 battlefield</small></div></div>
     <div class="match-meta">
       <span class="chip"><span class="dot off" id="netDot"></span><span id="netText">Offline</span></span>
-      <span class="chip">Turn <b id="turnNo">1</b></span>
       <span class="chip">Players <b id="playersChip">2</b></span>
       <button class="btn sm" id="menuBtn" type="button">Main menu</button>
     </div>
   </header>
 
   <main class="layout">
-    <section class="a-turn"><div class="panel" id="turnbox"></div></section>
-    <section class="a-players" id="players"></section>
+    <section class="a-players" id="players" data-region="players" aria-label="Players"></section>
 
-    <section class="a-board">
+    <section class="a-board" data-region="board" aria-label="Battlefield">
       <div class="board-frame">
         <div class="lbl-cols" id="lblCols" aria-hidden="true"></div>
         <div class="lbl-rows" id="lblRows" aria-hidden="true"></div>
@@ -411,31 +459,44 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
       </div>
     </section>
 
-    <section class="a-dice"><div class="panel">
-      <div class="bigtimer" id="bigTimer" hidden role="timer" aria-live="off">
-        <div class="bt-num" id="timerTxt">45</div>
-        <div class="bt-side"><div class="bt-label" id="timerWho">Time left</div><div class="timer"><div id="timerFill"></div></div></div>
-      </div>
-      <h3>Dice</h3>
-      <div class="dice-row">
-        <div class="scene"><div class="cube" id="cube"></div></div>
-        <div class="dice-info"><div class="dice-big" id="diceVal">–</div><div class="dice-sub" id="diceSub">Roll to start your turn</div></div>
-      </div>
-      <div class="ctrls">
-        <button class="btn primary wide" id="rollBtn" type="button">Roll D6</button>
-        <button class="btn wide" id="passBtn" type="button">Pass move</button>
-        <button class="btn primary wide" id="drawEndBtn" type="button">Draw card &amp; end turn</button>
-      </div>
-    </div></section>
+    <div class="a-side">
+      <section class="a-turn panel" data-region="turn" aria-label="Turn">
+        <div id="turnbox"></div>
+        <div class="bigtimer" id="bigTimer" hidden role="timer" aria-live="off">
+          <div class="bt-num" id="timerTxt">45</div>
+          <div class="bt-side"><div class="bt-label" id="timerWho">Time left</div><div class="timer"><div id="timerFill"></div></div></div>
+        </div>
+      </section>
 
-    <section class="a-log"><div class="panel"><h3>Battle log</h3><div class="log" id="log"></div></div></section>
+      <section class="a-actions panel" data-region="actions" aria-label="Dice and actions">
+        <div class="dice-row">
+          <div class="scene"><div class="cube" id="cube"></div></div>
+          <div class="dice-info"><div class="dice-big" id="diceVal">–</div><div class="dice-sub" id="diceSub">Roll to start your turn</div></div>
+        </div>
+        <div class="ctrls">
+          <button class="btn primary" id="rollBtn" type="button">Roll D6</button>
+          <button class="btn" id="passBtn" type="button">Pass move</button>
+          <button class="btn primary wide" id="drawEndBtn" type="button">Draw card &amp; end turn</button>
+        </div>
+      </section>
+    </div>
 
-    <section class="a-hand handzone">
-      <div class="actionbar" id="actionbar"></div>
-      <div class="hand-owner" id="handOwner"></div>
+    <section class="a-hand handzone" data-region="hand" aria-label="Hand">
+      <div class="hand-side">
+        <div class="hand-owner" id="handOwner"></div>
+        <div class="actionbar" id="actionbar"></div>
+      </div>
       <div class="hand" id="hand"></div>
     </section>
   </main>
+ </div>
+
+  <section class="a-log" data-region="log" aria-label="Battle log">
+    <button type="button" class="log-toggle" id="logToggle" aria-expanded="false" aria-controls="log">
+      <span class="log-title">Battle log</span><span class="log-count" id="logCount">0</span><span class="log-preview" id="logPreview"></span><span class="log-chev" aria-hidden="true"></span>
+    </button>
+    <div class="log" id="log" role="log" hidden></div>
+  </section>
 </div>
 
 <div class="overlay" id="menu">
@@ -792,7 +853,7 @@ const Game = {
       return;
     }
     p.stats.turns++;
-    UI.toast(UI.isSoloHuman(p)?'Your turn':`${p.name}'s turn`, UI.isLocal(p)?'good':'');
+    UI.turnToast(UI.isSoloHuman(p)?'Your turn':`${p.name}'s turn`, UI.isLocal(p)?'good':'');
     if(p.kind==='bot'){ UI.render(); const g=s; setTimeout(()=>{ if(this.s===g) Agent.run(p.id, p.level); }, 500); }
     else if(p.kind==='remote'){ UI.startTimer(); UI.render(); }
     else UI.beginHumanTurn(p);
@@ -1733,7 +1794,7 @@ const Net = {
     if(st.er && st.er.p===this.myPid && st.er.n>this.lastErr){ this.lastErr=st.er.n; UI.toast(String(st.er.m),'warn'); }
     // turn change toast + timer
     const tk=s.turn+':'+s.turnNumber;
-    if(tk!==this.prevTurnKey){ this.prevTurnKey=tk; if(!s.over){ const c=players[s.turn]; UI.toast(s.turn===this.myPid?'Your turn':`${c.name}'s turn`, s.turn===this.myPid?'good':''); } }
+    if(tk!==this.prevTurnKey){ this.prevTurnKey=tk; if(!s.over){ const c=players[s.turn]; UI.turnToast(s.turn===this.myPid?'Your turn':`${c.name}'s turn`, s.turn===this.myPid?'good':''); } }
     UI.ui.timerEnd = st.te>0 ? Date.now()+st.te : 0;
     // animations
     for(const e of (st.X||[])){ if(e.i>this.lastFx){ this.lastFx=e.i; FX.play(e); } }
@@ -1759,6 +1820,7 @@ const PRESETS = {
   hot:[{kind:'human',name:''},{kind:'human',name:''},{kind:'human',name:''},{kind:'human',name:''}]
 };
 const UI = {
+  FIT_MQ:'(min-width:1240px) and (min-height:620px)',   // keep in step with the "desktop fit" @media block in the CSS
   ui:{sel:null, draft:[], hover:null, busy:false, auto:false, turnSec:45, timerEnd:0, thinking:null, newCard:null, prompt:null, curtain:false, pending:0,
       setup:PRESETS.duel.map(x=>({...x}))},
   tiles:{}, builtN:0,
@@ -1877,6 +1939,9 @@ const UI = {
     $('#hand').addEventListener('click',e=>{ const c=e.target.closest('.card'); if(c) this.onCard(+c.dataset.uid); });
     $('#hand').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ const c=e.target.closest('.card'); if(c){ e.preventDefault(); this.onCard(+c.dataset.uid); } } });
     $('#actionbar').addEventListener('click',e=>{ const b=e.target.closest('button[data-a]'); if(b) this.onAction(b.dataset.a); });
+    $('#logToggle').onclick=()=>this.setLogOpen(!this.ui.logOpen,true);
+    this.setLogOpen(this.loadPref('logOpen')==='1');
+    $('[data-region="turn"]').addEventListener('animationend',e=>e.currentTarget.classList.remove('flash'));
     // menu
     document.querySelectorAll('.tabs [data-tab]').forEach(b=>b.onclick=()=>this.showTab(b.dataset.tab));
     $('#startBtn').onclick=async()=>{ if(this.activeSeats()<2) return; await Net.leave(); const o=this.readSettingsFrom($('#localSettings')); this.saveSettings(o); this.saveSetup(); $('#menu').hidden=true; Game.start(this.ui.setup,o); };
@@ -2128,30 +2193,30 @@ const UI = {
   render(){
     if(!Game.s) return;
     this.renderPlayers(); this.renderTurn(); this.renderTiles(); this.renderPieces(); this.renderHand(); this.renderAction(); this.renderDice();
-    $('#turnNo').textContent=Game.s.turnNumber;
     Net.dirty();
   },
   renderPlayers(){
-    const s=Game.s; if(!s) return; const view=this.viewer();
+    const s=Game.s; if(!s) return;
     $('#players').innerHTML=s.players.map(p=>{
       const total=Math.max(p.maxHp, p.hp+p.shield);
       const isTurn=s.turn===p.id&&!s.over;
       let sub;
       if(!p.alive) sub='<span style="color:var(--red2)">Eliminated</span>';
       else if(this.ui.thinking&&this.ui.thinking.pid===p.id) sub=`<span class="thinking">${esc(this.ui.thinking.text)}<i></i><i></i><i></i></span>`;
-      else if(isTurn) sub=`<span class="thinking">${p.kind==='bot'?'Acting':(this.isSoloHuman(p)?'Your move':'Taking their turn')}</span>`;
+      // whose turn it is lives in the turn panel; here the active player only gets the coloured ring (and bots say they are acting)
+      else if(isTurn && p.kind==='bot') sub='<span class="thinking">Acting</span>';
       else sub=p.kind==='bot'?`<span class="dot"></span> Rating ${BOTS[p.level].rating}`:'<span class="dot"></span> Ready';
       const tag = p.kind==='bot' ? `<span class="tag">Bot · ${BOTS[p.level].label}</span>`
         : (Net.mode==='client' && p.id===Net.myPid) ? `<span class="tag human">You</span>`
         : p.kind==='remote' ? `<span class="tag human">Online</span>`
         : (Net.mode!=='local' && p.kind==='human') ? `<span class="tag human">Host</span>` : `<span class="tag human">Human</span>`;
-      const showBacks = p.alive && (!view || view.id!==p.id);
-      return `<div class="panel pp ${isTurn?'active':''} ${p.alive?'':'dead'}" style="--pc:${p.color};--pc2:${p.light}">
-        <div class="pp-head"><div class="avatar">${esc(p.name[0].toUpperCase())}</div><div class="pp-id"><div class="pp-name">${esc(p.name)} ${tag}</div><div class="pp-sub">${sub}</div></div></div>
-        <div class="hpbar" aria-label="HP ${p.hp} of ${p.maxHp}"><div class="fill" style="width:${p.hp/total*100}%"></div><div class="sh" style="left:${p.hp/total*100}%;width:${p.shield/total*100}%"></div><span>${p.hp} / ${p.maxHp} HP${p.shield?` · +${p.shield} shield`:''}</span></div>
-        <div class="mstats"><div><label>Pos</label><b>${p.alive?Board.label(p.x,p.y):'–'}</b></div><div><label>Deck</label><b>${p.deck.length}</b></div><div><label>Discard</label><b>${p.discard.length}</b></div><div><label>Hand</label><b>${p.hand.length}</b></div></div>
-        ${showBacks?`<div class="backs">${p.hand.map(()=>'<i></i>').join('')}<span>hidden hand</span></div>`:''}
-        <div class="badges">${p.alive&&p.shield?`<span class="badge shd">Shield ${p.shield}</span>`:''}${p.active.filter(c=>c.type==='revive').map(()=>'<span class="badge rv">Revive armed</span>').join('')}${p.skipNext?'<span class="badge sk">Next turn skipped</span>':''}${p.alive&&p.boost?'<span class="badge bo">Boosted ×2</span>':''}${!p.alive?'<span class="badge ko">Out</span>':''}</div>
+      const pos=p.alive?Board.label(p.x,p.y):'–';
+      const tip=`${p.name}: ${p.hp}/${p.maxHp} HP${p.shield?`, ${p.shield} shield`:''}. Position ${pos}. Hand ${p.hand.length}, deck ${p.deck.length}, discard ${p.discard.length}.`;
+      const badges=`${p.active.filter(c=>c.type==='revive').map(()=>'<span class="badge rv">Revive armed</span>').join('')}${p.skipNext?'<span class="badge sk">Next turn skipped</span>':''}${p.alive&&p.boost?'<span class="badge bo">Boosted ×2</span>':''}${!p.alive?'<span class="badge ko">Out</span>':''}`;
+      return `<div class="panel pp ${isTurn?'active':''} ${p.alive?'':'dead'}" style="--pc:${p.color};--pc2:${p.light}" title="${esc(tip)}" data-pid="${p.id}">
+        <div class="pp-head"><div class="avatar">${esc(p.name[0].toUpperCase())}</div><div class="pp-id"><div class="pp-name"><span class="nm">${esc(p.name)}</span>${tag}</div><div class="pp-sub">${sub}</div></div></div>
+        <div class="hpbar" role="img" aria-label="${p.hp} of ${p.maxHp} HP${p.shield?`, ${p.shield} shield`:''}"><div class="fill" style="width:${p.hp/total*100}%"></div><div class="sh" style="left:${p.hp/total*100}%;width:${p.shield/total*100}%"></div><span>${p.hp} / ${p.maxHp} HP${p.shield?` · +${p.shield} shield`:''}</span></div>
+        <div class="pp-meta"><span>Pos <b>${pos}</b></span><span>Hand <b>${p.hand.length}</b></span><span>Deck <b>${p.deck.length}</b></span><span>Discard <b>${p.discard.length}</b></span>${badges}</div>
       </div>`;
     }).join('');
   },
@@ -2161,11 +2226,11 @@ const UI = {
     const st=(done,now,l)=>`<div class="step ${done?'done':now?'now':''}">${done?'✓ ':''}${l}</div>`;
     const w=s.over?s.players[s.winner]:null;
     const who = s.over ? `${esc(w.name)} wins` : (this.isSoloHuman(p)?'Your turn':`${esc(p.name)}'s turn`);
-    $('#turnbox').innerHTML=`<h3>Turn ${s.turnNumber}</h3>
+    $('#turnbox').innerHTML=`<div class="turn-head"><h3>Turn ${s.turnNumber}</h3>
+        <div class="order" aria-label="Turn order">${s.players.map(q=>`<span class="${q.id===s.turn&&!s.over?'now':''} ${q.alive?'':'ko'}" style="--pc:${q.color}" title="${esc(q.name)}">${esc(q.name[0].toUpperCase())}</span>`).join('')}</div></div>
       <div class="turnwho" style="--tc:${s.over?w.light:p.light}">${who}</div>
       <div class="phase">${s.over?'Match over':'Phase: '+phaseText}${this.ui.auto?' · autoplay':''}${this.ui.curtain?' · waiting for player':''}</div>
-      <div class="steps">${st(s.rolled,s.phase==='roll','Rolled')}${st(s.moved,s.phase==='move'||s.phase==='moving','Moved')}${st(s.cardPlayed,s.phase==='card','Card')}${st(s.drawn,s.phase==='draw','Drawn')}</div>
-      <div class="order" aria-label="Turn order">Order ${s.players.map(q=>`<span class="${q.id===s.turn&&!s.over?'now':''} ${q.alive?'':'ko'}" style="--pc:${q.color}" title="${esc(q.name)}">${esc(q.name[0].toUpperCase())}</span>`).join('')}</div>`;
+      <div class="steps">${st(s.rolled,s.phase==='roll','Rolled')}${st(s.moved,s.phase==='move'||s.phase==='moving','Moved')}${st(s.cardPlayed,s.phase==='card','Card')}${st(s.drawn,s.phase==='draw','Drawn')}</div>`;
     this.tickTimer();
   },
   renderTiles(freshKey){
@@ -2291,9 +2356,33 @@ const UI = {
     else if(!s.rolled){ $('#diceVal').textContent='–'; $('#diceSub').textContent=this.actor()?'Roll to start your turn':`Waiting for ${cur.name}`; }
     else if(s.cardPlayed&&s.moved){ $('#diceVal').textContent='–'; $('#diceSub').textContent='Turn skipped'; }
   },
+  /* battle log: collapsed bar shows label, count and the newest entry; expanded shows the full history, newest last */
   renderLog(){
     const s=Game.s; if(!s) return;
-    $('#log').innerHTML=s.log.slice(-150).reverse().map(l=>{ const p=l.who>=0?s.players[l.who]:null; return `<div class="${p?'':'sys'}" ${p?`style="border-left-color:${p.color}"`:''}><em>T${l.t}</em>${esc(l.text)}</div>`; }).join('');
+    const L=s.log, last=L[L.length-1];
+    // a joiner keeps only the latest entries; the host's index tells the true count
+    $('#logCount').textContent = Net.mode==='client' ? Math.max(L.length, Net.lastLog+1) : L.length;
+    $('#logPreview').innerHTML = last ? `<em>T${last.t}</em>${esc(last.text)}` : 'No entries yet';
+    if(!this.ui.logOpen) return;
+    const el=$('#log');
+    if(this.ui.logShown && this.ui.logShown.arr===L && this.ui.logShown.n===L.length && this.ui.logShown.last===last) return;
+    const stick = !this.ui.logShown || el.scrollHeight-el.scrollTop-el.clientHeight < 8;   // only follow new entries if already at the bottom
+    el.innerHTML=L.map(l=>{ const p=l.who>=0?s.players[l.who]:null; return `<div class="${p?'':'sys'}" ${p?`style="border-left-color:${p.color}"`:''}><em>T${l.t}</em>${esc(l.text)}</div>`; }).join('');
+    this.ui.logShown={arr:L,n:L.length,last};
+    if(stick) el.scrollTop=el.scrollHeight;
+  },
+  setLogOpen(open, fromUser=false){
+    this.ui.logOpen=!!open; this.ui.logShown=null;
+    $('#logToggle').setAttribute('aria-expanded', String(!!open));
+    $('#log').hidden=!open;
+    if(fromUser) this.savePref('logOpen', open?'1':'0');
+    if(open){ $('#log').innerHTML=''; this.renderLog(); if(fromUser) $('[data-region="log"]').scrollIntoView({block:'end',behavior:'smooth'}); }
+  },
+  // turn changes: the desktop table always shows the turn panel, so flash it instead of repeating "Your turn" in a toast
+  turnToast(text,kind){
+    const box=$('[data-region="turn"]');
+    if(matchMedia(this.FIT_MQ).matches && box && box.getClientRects().length){ box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); return; }
+    this.toast(text,kind);
   },
   showEnd(){
     const s=Game.s; const w=s.players[s.winner]; const hs=this.locals();
