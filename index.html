@@ -2084,6 +2084,7 @@ const UI = {
     $('#hand').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ const c=e.target.closest('.card'); if(c){ e.preventDefault(); this.onCard(+c.dataset.uid); } } });
     $('#actionbar').addEventListener('click',e=>{ const b=e.target.closest('button[data-a]'); if(b) this.onAction(b.dataset.a); });
     $('#cardInfo').addEventListener('click',e=>{ if(!e.target.closest('.ci-close')) return; if(this.ui.peek!=null){ this.ui.peek=null; this.renderHand(); } else this.onAction('cancel'); });
+    addEventListener('resize',()=>this.fitSheet());
     $('#detailsBtn').onclick=()=>{ const open=!$('.app').classList.contains('more'); $('.app').classList.toggle('more',open); $('#detailsBtn').setAttribute('aria-expanded',String(open)); };
     $('#logToggle').onclick=()=>this.setLogOpen(!this.ui.logOpen,true);
     this.setLogOpen(this.loadPref('logOpen')==='1');
@@ -2278,7 +2279,7 @@ const UI = {
   },
   onCard(uid){
     // not your turn: on phones the compact card only shows its name, so a tap opens its description (read-only)
-    if(!this.myTurn()){ const v=this.viewer(); if(v&&v.hand.some(c=>c&&c.uid===uid)){ this.ui.peek = this.ui.peek===uid ? null : uid; this.renderHand(); } return; }
+    if(!this.myTurn()){ const v=this.viewer(); if(v&&v.hand.some(c=>c&&c.uid===uid)){ this.ui.peek = this.ui.peek===uid ? null : uid; this.renderHand(); this.fitSheet(); } return; }
     this.ui.peek=null;
     this.ui.sel = this.ui.sel===uid ? null : uid; this.ui.draft=[]; this.render();
   },
@@ -2449,7 +2450,8 @@ const UI = {
   renderCardInfo(c){
     const box=$('#cardInfo'); const zone=$('[data-region="hand"]');
     if(!!c!==zone.classList.contains('sel-open')){
-      zone.style.minHeight = c && matchMedia(this.PHONE_MQ).matches ? zone.getBoundingClientRect().height+'px' : '';
+      const h = c && matchMedia(this.PHONE_MQ).matches ? zone.getBoundingClientRect().height : 0;
+      zone.dataset.baseH = h || ''; zone.style.minHeight = h ? h+'px' : '';
       zone.classList.toggle('sel-open',!!c);
     }
     if(!c){ box.innerHTML=''; return; }
@@ -2459,13 +2461,29 @@ const UI = {
       <div class="ci-desc">${d.desc(c.level)} <span class="ci-foot">${d.foot}</span></div>`+
       (peek?`<button class="ci-close" type="button" aria-label="Close card details">×</button>`:'');
   },
+  // phones: the bottom sheet must never cover the board. It covers the action row and the hand; if its content is
+  // taller than that (long text, many target buttons, other fonts), the hand region grows by the difference so the
+  // board row shrinks and the whole board stays visible above the sheet.
+  fitSheet(){
+    const zone=$('[data-region="hand"]'); const base=parseFloat(zone.dataset.baseH);
+    if(!zone.classList.contains('sel-open') || !base || !matchMedia(this.PHONE_MQ).matches) return;
+    const sheet=zone.querySelector('.hand-side'); const fr=$('.board-frame');
+    zone.style.minHeight=base+'px';
+    for(let i=0;i<4;i++){
+      const over = fr.getBoundingClientRect().bottom + 2 - (innerHeight - sheet.offsetHeight);   // sheet is fixed to the bottom
+      if(over<=0.5) break;
+      zone.style.minHeight=(parseFloat(zone.style.minHeight)+Math.ceil(over))+'px';
+    }
+  },
   renderAction(){
     this.renderActionBar();
     // phones: the bottom sheet already names the card, so drop the "Card name:" prefix of the hint there
-    if(!matchMedia(this.PHONE_MQ).matches) return;
-    const hint=$('#actionbar .hint'); const nm=hint&&this.selCard()&&hint.firstChild;
-    if(nm&&nm.nodeName==='B'){ nm.classList.add('hn'); const sep=nm.nextSibling; if(sep&&sep.nodeType===3&&sep.textContent.startsWith(': ')){ const t=sep.textContent.slice(2).replace(/^click /,'tap '); sep.textContent=t.charAt(0).toUpperCase()+t.slice(1); }
-      if(!hint.textContent.slice(nm.textContent.length).trim()) hint.classList.add('only-name'); }
+    if(matchMedia(this.PHONE_MQ).matches){
+      const hint=$('#actionbar .hint'); const nm=hint&&this.selCard()&&hint.firstChild;
+      if(nm&&nm.nodeName==='B'){ nm.classList.add('hn'); const sep=nm.nextSibling; if(sep&&sep.nodeType===3&&sep.textContent.startsWith(': ')){ const t=sep.textContent.slice(2).replace(/^click /,'tap '); sep.textContent=t.charAt(0).toUpperCase()+t.slice(1); }
+        if(!hint.textContent.slice(nm.textContent.length).trim()) hint.classList.add('only-name'); }
+    }
+    this.fitSheet();
   },
   renderActionBar(){
     const s=Game.s; const bar=$('#actionbar'); const me=this.actor(); const c=this.selCard();

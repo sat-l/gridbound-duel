@@ -124,33 +124,77 @@ for (const [w, h, phone] of PHONES) {
       });
     }
 
-    test('tapping a card opens its full description in a bottom sheet that leaves the board visible', async ({ page }) => {
+    // Every card type at every level it exists in, with three enemies in range and line of sight (the most target
+    // buttons), plain and boosted: the sheet shows the full description and never covers any part of the board.
+    test('every card opens its full description in a bottom sheet that never covers the board', async ({ page }) => {
+      test.setTimeout(90_000);
       const errors = watchErrors(page);
       await page.goto('/');
       await startMatch(page, [{ kind: 'human', name: 'Ada' }, BOT, BOT, BOT], { roll: false });
-      await cardPhase(page, ['block', 'attack', 'destroy', 'radius', 'heal', 'shield', 'ranged']);
+      const combos = await page.evaluate(() => {
+        const { Cards } = window.__gb; const seen = new Set(); const out = [];
+        for (const [t, l] of Cards.LIST) { const k = t + l; if (!seen.has(k)) { seen.add(k); out.push([t, l]); } }
+        return out;
+      });
+      expect(combos.length).toBeGreaterThanOrEqual(20);
       const before = await page.locator('.board-frame').boundingBox();
-      for (const [i, name, desc] of [[0, 'Block', 'Place 4 walls on empty tiles'], [1, 'Melee Attack', 'Deal 4 damage'], [2, 'Destroy Block', 'Smash up to 4 walls'], [3, 'Radius Attack', 'Deal 1 damage to every enemy']]) {
-        await page.locator('[data-region="hand"] .card').nth(i).tap();
-        const info = page.locator('#cardInfo');
-        await expect(info).toBeVisible();
-        await expect(info).toContainText(name);
-        await expect(info).toContainText(desc);
-        await page.waitForTimeout(300);   // the sheet slides in
-        const sheet = await page.locator('.hand-side').boundingBox();
-        const board = await page.locator('.board-frame').boundingBox();
-        expect(board, 'the board does not move or resize when the sheet opens').toEqual(before);
-        expect(sheet.y, `${name}: sheet stays below the board`).toBeGreaterThanOrEqual(board.y + board.height - 0.5);
-        expect(sheet.y + sheet.height).toBeLessThanOrEqual(h + 0.5);
-        expect(parseFloat(await info.locator('.ci-desc').evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
-        const cancel = page.locator('#actionbar button', { hasText: 'Cancel' });
-        const box = await cancel.boundingBox();
-        expect(box.height).toBeGreaterThanOrEqual(40);
-        expect(box.y + box.height).toBeLessThanOrEqual(h);
-        await cancel.tap();
-        await expect(info).toBeHidden();
+      for (const boost of [false, true]) {
+        for (const [type, level] of combos) {
+          const what = `${type} ${level}${boost ? ' boosted' : ''}`;
+          const desc = await page.evaluate(([type, level, boost]) => {
+            const { Game, UI, Cards } = window.__gb; const s = Game.s; const [me, ...en] = s.players;
+            s.rolled = true; s.moved = true; s.phase = 'card'; s.cardPlayed = false; s.dice = null; s.routes = null;
+            s.walls.clear(); s.walls.add('5,5'); s.walls.add('6,6');
+            me.x = 0; me.y = 0; [[1, 1], [2, 0], [0, 2]].forEach(([x, y], i) => { en[i].x = x; en[i].y = y; en[i].alive = true; });
+            me.boost = boost; me.hand[0] = { uid: me.hand[0].uid, type, level };
+            UI.ui.sel = null; UI.ui.draft = []; UI.render();
+            return Cards.DEFS[type].desc(level);
+          }, [type, level, boost]);
+          await page.locator('[data-region="hand"] .card').first().tap();
+          const info = page.locator('#cardInfo');
+          await expect(info, what).toBeVisible();
+          await expect(info, what).toContainText(desc);
+          await page.waitForTimeout(250);   // the sheet slides in
+          const sheet = await page.locator('.hand-side').boundingBox();
+          const board = await page.locator('.board-frame').boundingBox();
+          const strip = await page.locator('[data-region="players"]').boundingBox();
+          expect(board.y, `${what}: board stays below the turn strip`).toBeGreaterThanOrEqual(strip.y + strip.height);
+          expect(board.y + board.height, `${what}: board on screen`).toBeLessThanOrEqual(h);
+          expect(sheet.y, `${what}: sheet stays below the board`).toBeGreaterThanOrEqual(board.y + board.height - 0.5);
+          expect(sheet.y + sheet.height, what).toBeLessThanOrEqual(h + 0.5);
+          expect(parseFloat(await info.locator('.ci-desc').evaluate((e) => getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(12);
+          for (const b of await page.locator('#actionbar button').all()) {
+            const bb = await b.boundingBox();
+            expect(bb.height, `${what}: button height`).toBeGreaterThanOrEqual(40);
+            expect(bb.y + bb.height, `${what}: button on screen`).toBeLessThanOrEqual(h + 0.5);
+          }
+          await page.locator('#actionbar button', { hasText: 'Cancel' }).tap();
+          await expect(info, what).toBeHidden();
+          const after = await page.locator('.board-frame').boundingBox();
+          expect(after, `${what}: board back to full size after closing`).toEqual(before);
+        }
       }
-      // playing from the sheet: Block, tap two board tiles, build
+      expect(errors).toEqual([]);
+    });
+
+    test('short cards open their sheet without shrinking the board', async ({ page }) => {
+      await page.goto('/');
+      await startMatch(page, [{ kind: 'human', name: 'Ada' }, BOT, { kind: 'off' }, { kind: 'off' }], { roll: false });
+      await cardPhase(page, ['heal', 'shield']);
+      const before = await page.locator('.board-frame').boundingBox();
+      for (const i of [0, 1]) {
+        await page.locator('[data-region="hand"] .card').nth(i).tap();
+        await expect(page.locator('#cardInfo')).toBeVisible();
+        expect(await page.locator('.board-frame').boundingBox()).toEqual(before);
+        await page.locator('#actionbar button', { hasText: 'Cancel' }).tap();
+      }
+    });
+
+    test('a Block card can be played from the sheet by tapping tiles', async ({ page }) => {
+      const errors = watchErrors(page);
+      await page.goto('/');
+      await startMatch(page, [{ kind: 'human', name: 'Ada' }, BOT, BOT, BOT], { roll: false });
+      await cardPhase(page, ['block']);
       await page.locator('[data-region="hand"] .card').first().tap();
       const free = await page.evaluate(() => { const { Board, Game } = window.__gb; return Board.validWallTiles(Game.s, []).slice(0, 2); });
       for (const k of free) await page.locator(`#board .tile[data-k="${k}"]`).tap();
