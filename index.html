@@ -10,7 +10,7 @@
 <style>
 /* Layout. Regions carry stable test hooks: data-region="players|board|turn|actions|hand|log".
    - Base (tablets, short or narrow windows): a flowing page, board beside turn/players/actions, hand and log below.
-   - Phones (max-width 760px): one column.
+   - Phones (max-width 760px, see "phone" block): one column that fits one screen; compact cards, card details in a bottom sheet.
    - Desktop fit (see "desktop fit" block, min 1240x620): the game fills exactly one screen. Players | board | turn + actions,
      with the hand (card prompt + cards) across the bottom and the collapsed battle log bar under it. Nothing scrolls.
    Single committed dark look. */
@@ -408,23 +408,164 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   .hand{flex:1;align-self:stretch;padding:14px 6px 6px}
   .a-log{margin-top:0}
 }
+/* phone-only pieces: hidden everywhere else */
+.details-btn{display:none}
+.card-info{display:none}
+
+/* phone (portrait, keep in step with UI.PHONE_MQ): play without scrolling.
+   The stage is exactly one screen tall: one-row top bar, a turn strip (turn panel + one chip per player with HP),
+   the board (it takes whatever height is left and stays square), one row of dice + action buttons, a one-line hint
+   and a sideways-scrolling strip of compact cards (name + level). Tapping a card opens a bottom sheet with its full
+   description and the play buttons. "Details" in the top bar expands the secondary info (connection, players,
+   turn order, phase checklist, per-player position/hand/deck/discard). The battle log bar sits below the fold. */
 @media (max-width:760px){
-  .layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"turn" "players" "board" "actions" "hand";grid-template-rows:none;gap:10px}
-  .a-players{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .pp{padding:8px 9px}
-  .pp-name{font-size:13px;flex-wrap:wrap}
-  .pp-name .nm{white-space:normal;overflow-wrap:anywhere}
-  .board-frame{width:100%;padding:18px 4px 4px 16px}
-  .lbl-cols{left:16px;right:4px;top:3px}.lbl-rows{top:18px;bottom:4px;left:2px}
-  .hand{justify-content:flex-start}
-  :root{--card-w:112px;--card-h:168px}
+  :root{--die:38px;--card-w:150px;--card-h:auto;--logbar:44px}
+  .app{padding-left:max(8px, env(safe-area-inset-left, 0px));padding-right:max(8px, env(safe-area-inset-right, 0px))}
+  .stage{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-top:max(4px, env(safe-area-inset-top, 0px))}
+  .app.more .stage{height:auto}
+
+  /* top bar: one row, about 44 px */
+  .topbar{flex:none;flex-wrap:nowrap;gap:8px;padding-bottom:4px;min-height:40px}
+  .brand{min-width:0;gap:8px}
+  .brand-mark{width:28px;height:28px;border-radius:8px;font-size:14px}
+  .brand h1{font-size:15px;white-space:nowrap}
+  .brand small{display:none}
+  .match-meta{flex-wrap:nowrap;gap:6px;flex:none}
+  .match-meta .chip{display:none}
+  .details-btn{display:inline-flex;align-items:center;gap:6px}
+  .details-btn::after{content:"";width:7px;height:7px;border-right:2px solid currentColor;border-bottom:2px solid currentColor;transform:translateY(-2px) rotate(45deg);transition:transform .2s}
+  .details-btn[aria-expanded="true"]::after{transform:translateY(1px) rotate(-135deg)}
+  .topbar .btn.sm{min-height:40px;min-width:40px;padding:6px 10px;font-size:13px}
+  .app.more .topbar{flex-wrap:wrap}
+  .app.more .match-meta{flex-wrap:wrap}
+  .app.more .match-meta .chip{display:inline-flex}
+
+  .layout{flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-areas:"turn" "players" "board" "actions" "hand";grid-template-rows:auto auto minmax(0,1fr) auto auto;gap:5px;padding-bottom:4px;align-items:stretch}
+  .app.more .layout{flex:none}
+
+  /* turn strip: whose turn + phase + timer on one row; the checklist and order only in Details */
+  .a-turn{display:flex;align-items:center;gap:8px;padding:4px 10px;min-height:34px}
+  #turnbox{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px}
+  .turn-head,.steps{display:none}
+  .turnwho{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto;min-width:0;overflow-wrap:normal}
+  .phase{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 0;min-width:0}
+  .bigtimer{margin:0;padding:2px 8px;gap:6px;flex:none}
+  .bt-num{font-size:18px}
+  .bt-label{display:none}
+  .bt-side{width:44px;flex:none}
+  .timer{height:6px}
+  .app.more .a-turn{flex-wrap:wrap}
+  .app.more #turnbox{display:block;flex-basis:100%}
+  .app.more .turn-head{display:flex}
+  .app.more .steps{display:grid}
+  .app.more .turnwho,.app.more .phase{white-space:normal}
+  .app.more .phase{margin-bottom:8px}
+  .step{font-size:12px}
+  .order span{width:22px;height:22px;font-size:12px}
+
+  /* one chip per player: name over HP bar; details (status, position, hand, deck, discard, badges) only in Details */
+  .a-players{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px}
+  .pp{padding:4px 6px 5px 9px}
+  .pp-head{margin-bottom:3px;gap:6px}
+  .pp .avatar,.pp-sub,.pp-meta,.pp-name .tag{display:none}
+  .pp-name{font-size:13px;line-height:16px}
+  .hpbar{height:16px}
+  .hpbar span{font-size:0}
+  .hpbar span::after{content:attr(data-short);font-size:12px}
+  .app.more .a-players{grid-auto-flow:row;grid-template-columns:1fr 1fr}
+  .app.more .pp .avatar,.app.more .pp-name .tag{display:grid}
+  .app.more .pp-sub{display:flex}
+  .app.more .pp-meta{display:flex}
+  .app.more .pp-name{flex-wrap:wrap}
+  .app.more .pp-name .nm{white-space:normal;overflow-wrap:anywhere}
+  .app.more .hpbar span{font-size:12px}
+  .app.more .hpbar span::after{content:none}
+  .pp-meta,.pp-sub{font-size:12px}
+  .tag,.badge,.pp-meta .badge{font-size:12px}
+
+  /* board: square, as big as the space left allows (8x8 tiles stay >= 40 px on 390 px wide phones) */
+  .a-board{container-type:size;display:grid;place-items:center;min-height:0;min-width:0}
+  .board-frame{width:min(100cqw,100cqh);padding:13px 3px 3px 13px;border-radius:12px}
+  .app.more .a-board{container-type:normal}
+  .app.more .board-frame{width:100%}
+  .board{gap:2px!important;border-radius:6px}
+  .lbl-cols{left:13px;right:3px;top:1px;font-size:9px}.lbl-rows{top:13px;bottom:3px;left:1px;width:11px;font-size:9px}
+  .piece .tok{font-size:15px}
+  .piece .mini{font-size:12px;bottom:-14%}
+
+  /* dice + the three turn buttons on one row (the die face shows the roll) */
+  .a-actions{display:flex;align-items:center;gap:8px;padding:3px 5px 3px 8px}
+  .dice-row{flex:none}
+  .dice-info{display:none}
+  .ctrls{flex:1;min-width:0;margin-top:0;grid-template-columns:1fr 1fr 1.3fr;gap:6px}
+  .ctrls .wide{grid-column:auto}
+  .ctrls .btn{min-height:44px;padding:3px 6px;font-size:13px;line-height:1.15}
+
+  /* hand: a one-line hint, then a sideways strip of compact cards */
+  .handzone{gap:4px}
+  .hand-side{gap:4px}
+  .hand-owner{display:none}   /* hot-seat: the hand on show is always the current player's, named in the turn strip */
+  .actionbar{min-height:0;padding:3px 10px;justify-content:flex-start;border-radius:8px}
+  .actionbar .hint{font-size:12px;text-align:left;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .actionbar .btn{min-height:40px;font-size:13px;padding:6px 12px}
+  .hand{justify-content:flex-start;gap:6px;padding:3px 2px 4px;min-height:0;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
+  .hand .empty{font-size:13px;padding:14px 4px}
+  .hand .card{width:112px;height:56px;padding:5px 8px 6px 9px;border-radius:10px;gap:0;scroll-snap-align:start}
+  .hand .card .ct{flex-direction:column;align-items:flex-start;justify-content:space-between;height:100%;gap:2px}
+  .hand .card .cn{font-family:var(--font-b);font-size:13px;font-weight:700;line-height:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .hand .card .cl{font-size:12px;padding:0 6px;line-height:16px}
+  .hand .card .art{position:absolute;right:6px;bottom:5px;width:20px;height:20px;background:none;border:0}
+  .hand .card .art svg{width:20px;height:20px}
+  .hand .card .cd,.hand .card .cf{display:none}
+  .hand .card:hover,.card.dis:hover{transform:none}
+  .hand .card.sel,.hand .card.peek{transform:none!important;box-shadow:0 0 0 2px var(--cc),0 0 16px -2px var(--cc)}
+  .hand .card.special::after{inset:2px;border-radius:8px}
+
+  /* tapping a card: a bottom sheet with the full description and the play buttons (the board stays visible above it) */
+  .a-hand.sel-open .hand-side{position:fixed;left:0;right:0;bottom:0;z-index:45;gap:6px;max-height:70dvh;overflow-y:auto;
+    padding:8px max(10px, env(safe-area-inset-right, 0px)) max(8px, env(safe-area-inset-bottom, 0px)) max(10px, env(safe-area-inset-left, 0px));
+    background:linear-gradient(180deg,#2a1d12,#1a120b);border-top:1px solid var(--line2);border-radius:16px 16px 0 0;box-shadow:0 -14px 34px #000c;animation:sheetin .2s ease-out}
+  @keyframes sheetin{from{transform:translateY(40%);opacity:.4}}
+  .a-hand.sel-open .card-info{display:block}
+  .a-hand.sel-open .actionbar{padding:0;background:none;border:0;justify-content:flex-start;gap:6px 8px}
+  .a-hand.sel-open .actionbar .hint{flex-basis:100%;-webkit-line-clamp:3}
+  .a-hand.sel-open .hint .hn,.a-hand.sel-open .hint.only-name{display:none}
+  .a-hand.sel-open .hint{color:var(--text)}
+  .card-info{position:relative}
+  .card-info.peek{padding-right:44px}
+  .ci-head{display:flex;align-items:center;gap:8px;min-height:24px}
+  .ci-head .cn{font-family:var(--font-d);font-weight:700;font-size:16px;line-height:1.2}
+  .ci-head .cl{font-size:12px;font-weight:800;padding:1px 6px;border-radius:5px;background:color-mix(in srgb,var(--cc) 30%,#000);color:color-mix(in srgb,var(--cc) 60%,#fff);flex:none}
+  .ci-head svg{width:20px;height:20px;flex:none;filter:drop-shadow(0 0 4px var(--cc))}
+  .ci-desc{font-size:13px;line-height:1.35;color:#e6dcc4;margin-top:2px}
+  .ci-foot{font-size:12px;color:color-mix(in srgb,var(--cc) 70%,#fff);white-space:nowrap}
+  .ci-foot::before{content:"· "}
+  .ci-close{position:absolute;right:-4px;top:-4px;width:40px;height:40px;border-radius:10px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);font-size:20px;line-height:1;display:grid;place-items:center}
+
+  /* full-size cards shown over the board (a card being played) or in a dialog: readable text */
+  .reveal .card,.modal-cards .card{min-height:200px}
+  .reveal .card .cn,.modal-cards .card .cn{font-size:14px}
+  .reveal .card .cl,.modal-cards .card .cl,.reveal .card .cf,.modal-cards .card .cf{font-size:12px}
+  .reveal .card .cd,.modal-cards .card .cd{font-size:12.5px}
+
+  /* battle log bar under the stage (below the fold on short phones) */
+  .a-log{margin-top:0}
+  .log-toggle{font-size:13px;padding:0 12px}
+  .log-count{font-size:12px}
+  .log-preview{font-size:12px}
+  .log-preview em,.log div em{font-size:12px}
+  .log{max-height:240px}
+
+  /* menus and dialogs */
   .seat{grid-template-columns:1fr auto}
   .seat .seat-opt{grid-column:1/-1}
   .dialog{padding:20px}
   .dialog h2{font-size:24px}
   .tabs button{font-size:12px;padding:8px 4px}
-  .log{max-height:240px}
-  .log-preview{font-size:12px}
+}
+/* tall phones: room for the battle log bar on the first screen too */
+@media (max-width:760px) and (min-height:720px){
+  .stage{height:calc(100vh - var(--logbar));height:calc(100dvh - var(--logbar))}
 }
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.01ms !important;animation-iteration-count:1 !important;transition-duration:.05s !important}
@@ -441,6 +582,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
     <div class="match-meta">
       <span class="chip"><span class="dot off" id="netDot"></span><span id="netText">Offline</span></span>
       <span class="chip">Players <b id="playersChip">2</b></span>
+      <button class="btn sm details-btn" id="detailsBtn" type="button" aria-expanded="false">Details</button>
       <button class="btn sm" id="menuBtn" type="button">Main menu</button>
     </div>
   </header>
@@ -484,6 +626,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
     <section class="a-hand handzone" data-region="hand" aria-label="Hand">
       <div class="hand-side">
         <div class="hand-owner" id="handOwner"></div>
+        <div class="card-info" id="cardInfo" aria-live="polite"></div>
         <div class="actionbar" id="actionbar"></div>
       </div>
       <div class="hand" id="hand"></div>
@@ -1821,7 +1964,8 @@ const PRESETS = {
 };
 const UI = {
   FIT_MQ:'(min-width:1240px) and (min-height:620px)',   // keep in step with the "desktop fit" @media block in the CSS
-  ui:{sel:null, draft:[], hover:null, busy:false, auto:false, turnSec:45, timerEnd:0, thinking:null, newCard:null, prompt:null, curtain:false, pending:0,
+  PHONE_MQ:'(max-width:760px)',                         // keep in step with the "phone" @media block in the CSS
+  ui:{sel:null, peek:null, draft:[], hover:null, busy:false, auto:false, turnSec:45, timerEnd:0, thinking:null, newCard:null, prompt:null, curtain:false, pending:0,
       setup:PRESETS.duel.map(x=>({...x}))},
   tiles:{}, builtN:0,
   // lay out the grid for the chosen map size (once per match; the board itself is never rebuilt mid-game)
@@ -1939,6 +2083,8 @@ const UI = {
     $('#hand').addEventListener('click',e=>{ const c=e.target.closest('.card'); if(c) this.onCard(+c.dataset.uid); });
     $('#hand').addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ const c=e.target.closest('.card'); if(c){ e.preventDefault(); this.onCard(+c.dataset.uid); } } });
     $('#actionbar').addEventListener('click',e=>{ const b=e.target.closest('button[data-a]'); if(b) this.onAction(b.dataset.a); });
+    $('#cardInfo').addEventListener('click',e=>{ if(!e.target.closest('.ci-close')) return; if(this.ui.peek!=null){ this.ui.peek=null; this.renderHand(); } else this.onAction('cancel'); });
+    $('#detailsBtn').onclick=()=>{ const open=!$('.app').classList.contains('more'); $('.app').classList.toggle('more',open); $('#detailsBtn').setAttribute('aria-expanded',String(open)); };
     $('#logToggle').onclick=()=>this.setLogOpen(!this.ui.logOpen,true);
     this.setLogOpen(this.loadPref('logOpen')==='1');
     $('[data-region="turn"]').addEventListener('animationend',e=>e.currentTarget.classList.remove('flash'));
@@ -2131,7 +2277,9 @@ const UI = {
     if(c.type==='radius' && Board.dist(me,occ)<=c.level*2) this.playSel();
   },
   onCard(uid){
-    if(!this.myTurn()) return;
+    // not your turn: on phones the compact card only shows its name, so a tap opens its description (read-only)
+    if(!this.myTurn()){ const v=this.viewer(); if(v&&v.hand.some(c=>c&&c.uid===uid)){ this.ui.peek = this.ui.peek===uid ? null : uid; this.renderHand(); } return; }
+    this.ui.peek=null;
     this.ui.sel = this.ui.sel===uid ? null : uid; this.ui.draft=[]; this.render();
   },
   playSel(extra={}){
@@ -2185,6 +2333,7 @@ const UI = {
 
   toast(text,kind=''){
     if(kind==='big') Net.fx({k:'t',x:text});
+    this.placeToasts();
     const t=document.createElement('div'); t.className='toast '+kind; t.textContent=text; $('#toasts').appendChild(t);
     while($('#toasts').children.length>4) $('#toasts').firstChild.remove();
     setTimeout(()=>{ t.classList.add('out'); setTimeout(()=>t.remove(),320); }, kind==='big'?2200:1800);
@@ -2215,7 +2364,7 @@ const UI = {
       const badges=`${p.active.filter(c=>c.type==='revive').map(()=>'<span class="badge rv">Revive armed</span>').join('')}${p.skipNext?'<span class="badge sk">Next turn skipped</span>':''}${p.alive&&p.boost?'<span class="badge bo">Boosted ×2</span>':''}${!p.alive?'<span class="badge ko">Out</span>':''}`;
       return `<div class="panel pp ${isTurn?'active':''} ${p.alive?'':'dead'}" style="--pc:${p.color};--pc2:${p.light}" title="${esc(tip)}" data-pid="${p.id}">
         <div class="pp-head"><div class="avatar">${esc(p.name[0].toUpperCase())}</div><div class="pp-id"><div class="pp-name"><span class="nm">${esc(p.name)}</span>${tag}</div><div class="pp-sub">${sub}</div></div></div>
-        <div class="hpbar" role="img" aria-label="${p.hp} of ${p.maxHp} HP${p.shield?`, ${p.shield} shield`:''}"><div class="fill" style="width:${p.hp/total*100}%"></div><div class="sh" style="left:${p.hp/total*100}%;width:${p.shield/total*100}%"></div><span>${p.hp} / ${p.maxHp} HP${p.shield?` · +${p.shield} shield`:''}</span></div>
+        <div class="hpbar" role="img" aria-label="${p.hp} of ${p.maxHp} HP${p.shield?`, ${p.shield} shield`:''}"><div class="fill" style="width:${p.hp/total*100}%"></div><div class="sh" style="left:${p.hp/total*100}%;width:${p.shield/total*100}%"></div><span data-short="${p.hp}/${p.maxHp}${p.shield?` +${p.shield}`:''}">${p.hp} / ${p.maxHp} HP${p.shield?` · +${p.shield} shield`:''}</span></div>
         <div class="pp-meta"><span>Pos <b>${pos}</b></span><span>Hand <b>${p.hand.length}</b></span><span>Deck <b>${p.deck.length}</b></span><span>Discard <b>${p.discard.length}</b></span>${badges}</div>
       </div>`;
     }).join('');
@@ -2275,6 +2424,10 @@ const UI = {
   renderHand(){
     const s=Game.s; const view=this.viewer(); const actor=this.actor(); const sel=this.selCard(); const mine=this.myTurn();
     const owner=$('#handOwner');
+    if(mine) this.ui.peek=null;
+    const peek = !sel && this.ui.peek!=null && view && view.alive ? view.hand.find(c=>c&&c.uid===this.ui.peek)||null : null;
+    if(!peek) this.ui.peek=null;
+    this.renderCardInfo(sel||peek);
     if(!view){
       owner.innerHTML='';
       const h=this.locals();
@@ -2287,11 +2440,34 @@ const UI = {
     $('#hand').innerHTML=view.hand.filter(Boolean).map(c=>{
       let dis=!mine || actor!==view || s.cardPlayed || !(s.phase==='card' || (s.phase==='roll'&&c.type==='skip'));
       if(!dis && c.type==='reflect') dis=true;
-      return Cards.html(c,(sel&&sel.uid===c.uid?'sel ':'')+(dis?'dis ':'')+(Cards.mult(view,c)>1?'boosted':''));
+      return Cards.html(c,(sel&&sel.uid===c.uid?'sel ':'')+(peek&&peek.uid===c.uid?'peek ':'')+(dis?'dis ':'')+(Cards.mult(view,c)>1?'boosted':''));
     }).join('');
     if(this.ui.newCard){ const e=$('#hand').querySelector(`[data-uid="${this.ui.newCard}"]`); if(e){ e.animate([{transform:'translateY(-40px) scale(.7)',opacity:0},{transform:'none',opacity:1}],{duration:400,easing:'ease-out'}); } this.ui.newCard=null; }
   },
+  // the selected (or, off-turn, tapped) card in full: on phones this heads the bottom sheet; hidden on larger screens,
+  // where the cards themselves show their description
+  renderCardInfo(c){
+    const box=$('#cardInfo'); const zone=$('[data-region="hand"]');
+    if(!!c!==zone.classList.contains('sel-open')){
+      zone.style.minHeight = c && matchMedia(this.PHONE_MQ).matches ? zone.getBoundingClientRect().height+'px' : '';
+      zone.classList.toggle('sel-open',!!c);
+    }
+    if(!c){ box.innerHTML=''; return; }
+    const d=Cards.DEFS[c.type]; const peek=this.ui.peek===c.uid; const boosted=Cards.mult(this.viewer(),c)>1;
+    box.className='card-info c-'+c.type+(peek?' peek':'');
+    box.innerHTML=`<div class="ci-head">${ICONS[c.type]}<span class="cn">${d.name}</span><span class="cl">${c.level?'LV '+ROMAN[c.level]:'★'}</span>${boosted?'<span class="cl">Boosted ×2</span>':''}</div>
+      <div class="ci-desc">${d.desc(c.level)} <span class="ci-foot">${d.foot}</span></div>`+
+      (peek?`<button class="ci-close" type="button" aria-label="Close card details">×</button>`:'');
+  },
   renderAction(){
+    this.renderActionBar();
+    // phones: the bottom sheet already names the card, so drop the "Card name:" prefix of the hint there
+    if(!matchMedia(this.PHONE_MQ).matches) return;
+    const hint=$('#actionbar .hint'); const nm=hint&&this.selCard()&&hint.firstChild;
+    if(nm&&nm.nodeName==='B'){ nm.classList.add('hn'); const sep=nm.nextSibling; if(sep&&sep.nodeType===3&&sep.textContent.startsWith(': ')){ const t=sep.textContent.slice(2).replace(/^click /,'tap '); sep.textContent=t.charAt(0).toUpperCase()+t.slice(1); }
+      if(!hint.textContent.slice(nm.textContent.length).trim()) hint.classList.add('only-name'); }
+  },
+  renderActionBar(){
     const s=Game.s; const bar=$('#actionbar'); const me=this.actor(); const c=this.selCard();
     const h=t=>`<span class="hint">${t}</span>`; const b=(a,l,cls='',dis=false)=>`<button class="btn ${cls}" type="button" data-a="${a}" ${dis?'disabled':''}>${l}</button>`;
     if(s.over){ const w=s.players[s.winner]; bar.innerHTML=h(`<b>${esc(w.name)}</b> is the last one standing.`); return; }
@@ -2302,9 +2478,10 @@ const UI = {
     if(this.ui.auto){ bar.innerHTML=h('Turn timer expired. Autoplaying this turn…'); return; }
     if(this.ui.busy||this.ui.pending||s.phase==='moving'){ bar.innerHTML=h(this.ui.pending?'Sending to the host…':'…'); return; }
     if(!c){
-      const t={roll:'Roll the <b>D6</b> to begin your turn. (Skip can be played before rolling.)',
-        move:s.routes&&s.routes.len? `Click a glowing tile to move <b>${s.routes.len}</b> step${s.routes.len>1?'s':''}. Hover a tile to preview the route.${s.routes.len<s.routes.want?' Or pass movement.':''}`:'No legal route. <b>Pass</b> your movement.',
-        card:'Select a card from your hand to play it. Every turn you must play or discard one card.',
+      const phone=matchMedia(this.PHONE_MQ).matches;
+      const t={roll:phone?'Roll the <b>D6</b> to begin your turn.':'Roll the <b>D6</b> to begin your turn. (Skip can be played before rolling.)',
+        move:s.routes&&s.routes.len? (phone ? `Tap a glowing tile to move <b>${s.routes.len}</b> step${s.routes.len>1?'s':''}.` : `Click a glowing tile to move <b>${s.routes.len}</b> step${s.routes.len>1?'s':''}. Hover a tile to preview the route.`)+(s.routes.len<s.routes.want?' Or pass movement.':''):'No legal route. <b>Pass</b> your movement.',
+        card:phone?'Tap a card, then play or discard it.':'Select a card from your hand to play it. Every turn you must play or discard one card.',
         draw:'Press <b>Draw card &amp; end turn</b> to finish.', end:'Press <b>Draw card &amp; end turn</b> to finish.'}[s.phase]||'';
       bar.innerHTML=h(t); return;
     }
@@ -2379,10 +2556,23 @@ const UI = {
     if(open){ $('#log').innerHTML=''; this.renderLog(); if(fromUser) $('[data-region="log"]').scrollIntoView({block:'end',behavior:'smooth'}); }
   },
   // turn changes: the desktop table always shows the turn panel, so flash it instead of repeating "Your turn" in a toast
+  // on phones (and any other layout where the turn panel is fully on screen) the same: flash the panel, no floating notice
   turnToast(text,kind){
     const box=$('[data-region="turn"]');
-    if(matchMedia(this.FIT_MQ).matches && box && box.getClientRects().length){ box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); return; }
+    const flash=()=>{ box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash'); };
+    if(matchMedia(this.FIT_MQ).matches && box && box.getClientRects().length){ flash(); return; }
+    if(box && this.onScreen(box)){ flash(); return; }
     this.toast(text,kind);
+  },
+  onScreen(el){ const r=el.getBoundingClientRect(); return r.width>0 && r.height>0 && r.top>=0 && r.left>=0 && r.bottom<=innerHeight && r.right<=innerWidth; },
+  // below the desktop layout, toasts sit over the board (no buttons there) instead of over the title bar
+  placeToasts(){
+    const t=$('#toasts'); const fr=$('.board-frame');
+    if(!matchMedia(this.FIT_MQ).matches && fr && Game.s && $('#menu').hidden){
+      const r=fr.getBoundingClientRect();
+      if(r.height>0 && r.bottom>60 && r.top<innerHeight-60){ t.style.top=Math.max(8,r.top+24)+'px'; t.style.left=(r.left+r.width/2)+'px'; t.style.width=Math.max(160,Math.min(420,r.width-24))+'px'; return; }
+    }
+    t.style.top=t.style.left=t.style.width='';
   },
   showEnd(){
     const s=Game.s; const w=s.players[s.winner]; const hs=this.locals();
