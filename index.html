@@ -234,6 +234,16 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 .reveal .cap{font-size:12px;font-weight:700;background:#000c;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);white-space:nowrap}
 .reveal .card{pointer-events:none;box-shadow:0 20px 50px #000,0 0 40px -6px var(--cc)}
 .bigback{width:90px;height:130px;border-radius:10px;background:repeating-linear-gradient(45deg,#3a1d22 0 6px,#2a1418 6px 12px);border:1px solid #7a3a3a}
+/* spec 009: a drawn card shows big over the board, then flies into the hand (or a card back to the drawer's panel).
+   Fixed and out of the flow: it never moves the layout or adds a scrollbar, and never takes clicks. */
+.draw-reveal{position:fixed;left:0;top:0;z-index:60;pointer-events:none;transform-origin:0 0;will-change:transform,opacity}
+.draw-reveal .cap{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:6px;font-size:12px;font-weight:700;background:#000c;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);white-space:nowrap;transition:opacity .15s}
+.draw-reveal.flying .cap{opacity:0}
+.draw-reveal .card{width:150px;height:auto;min-height:200px;box-shadow:0 20px 50px #000,0 0 40px -6px var(--cc)}
+.draw-reveal .bigback{box-shadow:0 16px 40px #000}
+.hand .card.landing{visibility:hidden}
+.hand .card.fresh-card{box-shadow:0 0 0 2px #fff8,0 0 22px 0 var(--cc)}
+.pp.drew{box-shadow:0 0 0 2px var(--pc2),0 0 18px -2px var(--pc2)}
 
 /* actions panel: dice + Roll / Pass move / Draw card & end turn */
 .a-actions{padding:12px 14px}
@@ -1279,8 +1289,12 @@ const Game = {
     if(p.hand.length<7) c=this.drawOne(pid);
     s.drawn=true; s.phase='end';
     this.log(c?`${p.name} drew a card.`:`${p.name} had no card to draw.`, pid);
-    UI.render(); if(c&&p.kind==='human') { UI.ui.newCard=c.uid; UI.toast(`Drew ${Cards.name(c)}`); }
-    await sleep(200); return OK;
+    // spec 009: the drawer sees the card big over the board, then it flies into the hand; everyone else sees a card back.
+    // Input stays blocked only while the drawer's own card is in the air (about 1.2 s); a back never holds the game up.
+    const show = c ? FX.drawCard(p,c) : null;
+    UI.render();
+    if(show&&show.wait) await show.done; else await sleep(200);
+    return OK;
   },
   endTurn(pid){
     const s=this.s; if(!this.canAct(pid)) return ERR('Not your turn.');
@@ -1568,6 +1582,59 @@ const FX = {
     $('#fx').appendChild(box); void box.offsetWidth; box.classList.add('show');
     await sleep(p.kind==='human'?650:1000); box.classList.remove('show'); setTimeout(()=>box.remove(),300); await sleep(150);
   },
+  // Spec 009: a drawn card. Only the drawer (a local seat not behind the curtain, or a joiner's own seat) sees the
+  // face; everyone else gets a card back. The streamed event names the player only, never the card.
+  drawCard(p,c){
+    Net.fx({k:'dr',p:p.id});
+    const face = UI.isLocal(p) && !UI.ui.curtain;
+    return {wait:face, done:this._drawCard(p, face?c:null)};
+  },
+  reducedMotion(){ return matchMedia('(prefers-reduced-motion: reduce)').matches; },
+  drawSeq:0,
+  async _drawCard(p,card){
+    const seq=++this.drawSeq;
+    const old=document.querySelector('.draw-reveal'); if(old) old.remove();
+    if(this.reducedMotion()){
+      // no flight: the new card is highlighted in the hand (or the drawer's panel glows when the card is hidden)
+      if(card){ UI.ui.landing=null; UI.ui.fresh={uid:card.uid,until:Date.now()+1500}; UI.toast(`Drew ${Cards.name(card)}`);
+        requestAnimationFrame(()=>UI.scrollHandTo(card.uid)); setTimeout(()=>{ if(UI.ui.fresh&&UI.ui.fresh.uid===card.uid){ UI.ui.fresh=null; if(Game.s) UI.renderHand(); } },1550); }
+      else this.panelGlow(p);
+      return;
+    }
+    if(card) UI.ui.landing=card.uid;
+    const box=document.createElement('div'); box.className='draw-reveal'; box.dataset.region='draw-reveal'; box.setAttribute('aria-hidden','true');
+    const mine=UI.isSoloHuman(p)||(Net.mode==='client'&&p.id===Net.myPid);
+    const cap=`<div class="cap" style="color:${p.light}">${card?(mine?'You drew':esc(p.name)+' drew'):esc(p.name)+' drew a card'}</div>`;
+    box.innerHTML=cap+(card?Cards.html(card):'<div class="bigback"></div>');
+    const ce=box.querySelector('.card'); if(ce){ ce.removeAttribute('role'); ce.removeAttribute('tabindex'); ce.removeAttribute('aria-label'); ce.removeAttribute('data-uid'); }
+    document.body.appendChild(box);
+    const w=box.offsetWidth, h=box.offsetHeight;
+    const fr=($('.board-frame')||document.body).getBoundingClientRect();
+    const s0=Math.max(0.5,Math.min(card?1.6:1.3,fr.width*0.8/w,fr.height*0.75/h));
+    const cx=fr.left+fr.width/2, cy=fr.top+fr.height/2;
+    const at=(x,y,sc)=>`translate(${x-w*sc/2}px,${y-h*sc/2}px) scale(${sc})`;
+    const alive=()=>seq===this.drawSeq&&box.isConnected;
+    const finish=()=>{ box.remove(); if(card&&UI.ui.landing===card.uid){ UI.ui.landing=null; UI.ui.fresh={uid:card.uid,until:Date.now()+700}; if(Game.s) UI.renderHand(); } };
+    box.style.transform=at(cx,cy,s0);
+    try{
+      await box.animate([{transform:at(cx,cy,s0*0.6),opacity:0},{transform:at(cx,cy,s0),opacity:1}],{duration:220,easing:'cubic-bezier(.2,1.3,.4,1)'}).finished;
+      await sleep(card?530:330);
+      if(!alive()) return finish();
+      // where it lands: its own slot in the hand (scrolled into view on the phone strip), or the drawer's panel
+      let t=null;
+      if(card){ UI.renderHand(); t=UI.scrollHandTo(card.uid); }
+      else { t=document.querySelector(`#players .pp[data-pid="${p.id}"]`); }
+      let r=t&&t.getBoundingClientRect();
+      if(!r||!r.width){ const z=$(card?'[data-region="hand"]':'[data-region="players"]'); r=z&&z.getBoundingClientRect(); }
+      const s1=r&&r.width ? Math.min(r.width/w, (card?r.height:r.height*1.4)/h) : 0.2;
+      const tx=r&&r.width?r.left+r.width/2:cx, ty=r&&r.width?r.top+r.height/2:cy;
+      box.classList.add('flying');
+      await box.animate([{transform:at(cx,cy,s0),opacity:1},{transform:at(tx,ty,s1),opacity:card?1:0.9,offset:0.75},{transform:at(tx,ty,s1),opacity:0}],{duration:card?480:430,easing:'cubic-bezier(.5,0,.3,1)',fill:'forwards'}).finished;
+      if(!card) this.panelGlow(p);
+    }catch(e){ /* animation cancelled: just clean up */ }
+    finish();
+  },
+  panelGlow(p){ const e=document.querySelector(`#players .pp[data-pid="${p.id}"]`); if(!e) return; e.classList.remove('drew'); void e.offsetWidth; e.classList.add('drew'); setTimeout(()=>e.classList.remove('drew'),900); },
   cubeTurns:0,
   async dice(v){
     Net.fx({k:'d',v});
@@ -1600,6 +1667,7 @@ const FX = {
         case 'ri': this.rise(String(e.w)); break;
         case 'v': if(P[e.p]){ const c=Cards.decode(e.c); this.reveal(c||{uid:0,type:'attack',level:1},e.p,String(e.v),!c); } break;
         case 'd': this.dice(+e.v); break;
+        case 'dr': if(P[e.p]){ const me=Net.mode==='client'&&+e.p===Net.myPid; const h=P[e.p].hand; const c=me&&h.length&&h[h.length-1]?h[h.length-1]:null; this._drawCard(P[e.p],c); } break;
         case 't': UI.toast(String(e.x),'big'); break;
       }
     }catch(err){ console.warn(err); }
@@ -1965,7 +2033,7 @@ const PRESETS = {
 const UI = {
   FIT_MQ:'(min-width:1240px) and (min-height:620px)',   // keep in step with the "desktop fit" @media block in the CSS
   PHONE_MQ:'(max-width:760px)',                         // keep in step with the "phone" @media block in the CSS
-  ui:{sel:null, peek:null, draft:[], hover:null, busy:false, auto:false, turnSec:45, timerEnd:0, thinking:null, newCard:null, prompt:null, curtain:false, pending:0,
+  ui:{sel:null, peek:null, draft:[], hover:null, busy:false, auto:false, turnSec:45, timerEnd:0, thinking:null, landing:null, fresh:null, prompt:null, curtain:false, pending:0,
       setup:PRESETS.duel.map(x=>({...x}))},
   tiles:{}, builtN:0,
   // lay out the grid for the chosen map size (once per match; the board itself is never rebuilt mid-game)
@@ -2221,6 +2289,7 @@ const UI = {
 
   onNewGame(){
     const u=this.ui; u.sel=null; u.draft=[]; u.busy=false; u.auto=false; u.thinking=null; u.curtain=false; u.pending=0; $('#curtain').hidden=true;
+    u.landing=null; u.fresh=null; FX.drawSeq++; document.querySelectorAll('.draw-reveal').forEach(e=>e.remove());
     this.buildBoard();
     $('#modeLabel').textContent=(Net.mode==='local'?'Local match · ':'Online match · ')+(Game.s.mapName||'Classic 8×8');
     for(const k in this.tiles) this.tiles[k].classList.remove('fresh');
@@ -2443,7 +2512,16 @@ const UI = {
       if(!dis && c.type==='reflect') dis=true;
       return Cards.html(c,(sel&&sel.uid===c.uid?'sel ':'')+(peek&&peek.uid===c.uid?'peek ':'')+(dis?'dis ':'')+(Cards.mult(view,c)>1?'boosted':''));
     }).join('');
-    if(this.ui.newCard){ const e=$('#hand').querySelector(`[data-uid="${this.ui.newCard}"]`); if(e){ e.animate([{transform:'translateY(-40px) scale(.7)',opacity:0},{transform:'none',opacity:1}],{duration:400,easing:'ease-out'}); } this.ui.newCard=null; }
+    // spec 009: the drawn card's slot stays empty while the card flies in, then it glows briefly
+    const f=this.ui.fresh&&this.ui.fresh.until>Date.now()?this.ui.fresh.uid:null;
+    for(const [uid,cls] of [[this.ui.landing,'landing'],[f,'fresh-card']]){ if(uid==null) continue; const e=$('#hand').querySelector(`.card[data-uid="${uid}"]`); if(e) e.classList.add(cls); }
+  },
+  // bring a card of the hand strip into view (phones scroll it sideways) without moving the page; returns the card
+  scrollHandTo(uid){
+    const hand=$('#hand'); const e=hand.querySelector(`.card[data-uid="${uid}"]`); if(!e) return null;
+    const hr=hand.getBoundingClientRect(), er=e.getBoundingClientRect();
+    if(er.left<hr.left) hand.scrollLeft-=hr.left-er.left+8; else if(er.right>hr.right) hand.scrollLeft+=er.right-hr.right+8;
+    return e;
   },
   // the selected (or, off-turn, tapped) card in full: on phones this heads the bottom sheet; hidden on larger screens,
   // where the cards themselves show their description
