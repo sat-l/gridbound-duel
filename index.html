@@ -514,7 +514,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   .brand-mark{width:30px;height:30px}
   .brand h1{font-size:18px}
   /* the hand row is exactly one card tall (plus room for the selected card to lift) so the board, not the hand, absorbs height changes */
-  .layout{flex:1;min-height:0;grid-template-columns:var(--col-l) minmax(0,1fr) var(--col-r);grid-template-areas:"players board side" "hand hand hand";grid-template-rows:minmax(0,1fr) calc(var(--card-h) + 22px);gap:10px 14px;align-items:stretch;padding-bottom:8px}
+  .layout{flex:1;min-height:0;grid-template-columns:var(--col-l) minmax(0,1fr) var(--col-r);grid-template-areas:"players board side" "hand hand hand";grid-template-rows:minmax(0,1fr) calc(var(--card-h) + 26px);gap:10px 14px;align-items:stretch;padding-bottom:8px}
   /* side columns scroll on their own only if a crowded match ever outgrows them; the padding keeps the active glow visible */
   .a-players,.a-side{overflow-y:auto;scrollbar-width:thin;padding:4px;margin:-4px}
   .a-side{grid-area:side;display:flex;flex-direction:column;gap:10px;min-height:0}
@@ -527,7 +527,18 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   .actionbar{flex:none;gap:6px 8px;padding:8px 10px}
   .actionbar .hint{font-size:12.5px}
   .actionbar .btn{padding:6px 10px;font-size:12px}
-  .hand{flex:1;align-self:stretch;padding:14px 6px 6px}
+  /* the hand is held as a fan: shorter cards (the icon becomes a faint watermark) overlap a little and tilt out from
+     the middle; hovering, focusing or selecting a card lifts it straight up, larger and on top. Every card stays whole on screen. */
+  :root{--card-h:136px}
+  .hand .card .art{position:absolute;right:6px;bottom:24px;height:auto;width:auto;background:none;border:0;opacity:.22;pointer-events:none}
+  .hand .card .art svg{width:46px;height:46px;filter:none}
+  .hand .card .cd,.hand .card .ct,.hand .card .cf{position:relative}
+  .hand{flex:1;align-self:stretch;padding:8px 6px 0;gap:0;overflow:visible;align-items:flex-start}
+  .hand .card{--fi:0;margin-left:calc(var(--card-w) * -.2);transform-origin:50% 150%;
+    transform:translateY(calc(var(--fi) * var(--fi) * 1px)) rotate(calc(var(--fi) * 2.4deg));transition:transform .18s,box-shadow .18s,opacity .2s}
+  .hand .card:first-child{margin-left:0}
+  .hand .card:hover,.hand .card:focus-visible,.hand .card.dis:hover{transform:translateY(-34px) scale(1.12);z-index:5}
+  .hand .card.sel{transform:translateY(-40px) scale(1.14)!important;z-index:6}
   .a-log{margin-top:0}
 }
 /* phone-only pieces: hidden everywhere else */
@@ -621,7 +632,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   .dice-info{display:none}
   .ctrls{flex:1;min-width:0;margin-top:0;grid-template-columns:1fr 1fr 1.3fr;gap:6px}
   .ctrls .wide{grid-column:auto}
-  .ctrls .btn{min-height:44px;padding:3px 6px;font-size:13px;line-height:1.15}
+  .ctrls .btn{min-height:40px;padding:3px 6px;font-size:13px;line-height:1.15}
 
   /* hand: a one-line hint, then a sideways strip of compact cards */
   .handzone{gap:4px}
@@ -630,15 +641,20 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   .actionbar{min-height:0;padding:3px 10px;justify-content:flex-start;border-radius:8px}
   .actionbar .hint{font-size:12px;text-align:left;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .actionbar .btn{min-height:40px;font-size:13px;padding:6px 12px}
-  .hand{justify-content:flex-start;gap:6px;padding:3px 2px 4px;min-height:0;scroll-snap-type:x proximity;overscroll-behavior-x:contain}
-  .hand .empty{font-size:13px;padding:14px 4px}
-  .hand .card{width:112px;height:56px;padding:5px 8px 6px 9px;border-radius:10px;gap:0;scroll-snap-align:start}
-  .hand .card .ct{flex-direction:column;align-items:flex-start;justify-content:space-between;height:100%;gap:2px}
-  .hand .card .cn{font-family:var(--font-b);font-size:13px;font-weight:700;line-height:16px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .hand .card .cl{font-size:12px;padding:0 6px;line-height:16px}
-  .hand .card .art{position:absolute;right:6px;bottom:5px;width:20px;height:20px;background:none;border:0}
-  .hand .card .art svg{width:20px;height:20px}
-  .hand .card .cd,.hand .card .cf{display:none}
+  /* the whole hand at once: a 4-column grid (two rows for 7 cards), no sideways scrolling. Each card shows its name;
+     its level is a column of pips on the right (a star for special cards). Tapping opens the sheet with the details. */
+  .hand{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:2px 0 3px;min-height:0;overflow:visible}
+  .hand .empty{font-size:13px;padding:14px 4px;grid-column:1/-1}
+  .hand .card{width:auto;min-width:0;height:36px;padding:2px 15px 2px 8px;border-radius:9px;gap:0;justify-content:center}
+  .hand .card .ct{height:100%;align-items:center;justify-content:flex-start;gap:0}
+  .hand .card .cn{font-family:var(--font-b);font-size:13px;font-weight:700;line-height:15px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+  .hand .card .cl,.hand .card .art,.hand .card .cd,.hand .card .cf{display:none}
+  .hand .card::before{content:"";position:absolute;right:5px;top:50%;width:5px;transform:translateY(-50%);border-radius:3px;
+    background:radial-gradient(circle,color-mix(in srgb,var(--cc) 70%,#fff) 0 2.4px,transparent 2.9px) 50% 0/5px 7px repeat-y}
+  .hand .card[data-lv="1"]::before{height:5px}
+  .hand .card[data-lv="2"]::before{height:12px}
+  .hand .card[data-lv="3"]::before{height:19px}
+  .hand .card[data-lv="0"]::before{width:9px;height:9px;right:3px;background:color-mix(in srgb,var(--cc) 70%,#fff);clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%)}
   .hand .card:hover,.card.dis:hover{transform:none}
   .hand .card.sel,.hand .card.peek{transform:none!important;box-shadow:0 0 0 2px var(--cc),0 0 16px -2px var(--cc)}
   .hand .card.special::after{inset:2px;border-radius:8px}
@@ -915,7 +931,7 @@ const Cards = {
   decode(str){ const m=/^(\d+)([a-z])(\d)$/.exec(str||''); if(!m) return null; const type=Object.keys(this.DEFS).find(k=>this.DEFS[k].code===m[2]); return type?{uid:+m[1],type,level:+m[3]}:null; },
   html(c, extraClass=''){
     const d=this.DEFS[c.type];
-    return `<div class="card c-${c.type} ${d.special?'special':''} ${extraClass}" data-uid="${c.uid}" tabindex="0" role="button" aria-label="${this.name(c)}">
+    return `<div class="card c-${c.type} ${d.special?'special':''} ${extraClass}" data-uid="${c.uid}" data-lv="${c.level||0}" tabindex="0" role="button" aria-label="${this.name(c)}">
       <div class="ct"><span class="cn">${d.name}</span><span class="cl">${c.level?'LV '+ROMAN[c.level]:'★'}</span></div>
       <div class="art">${ICONS[c.type]}</div>
       <div class="cd">${d.desc(c.level)}</div>
@@ -2624,6 +2640,8 @@ const UI = {
       if(!dis && c.type==='reflect') dis=true;
       return Cards.html(c,(sel&&sel.uid===c.uid?'sel ':'')+(peek&&peek.uid===c.uid?'peek ':'')+(dis?'dis ':'')+(Cards.mult(view,c)>1?'boosted':''));
     }).join('');
+    // desktop fans the hand: each card knows its offset from the middle (-3..3 for 7 cards)
+    { const cs=$('#hand').querySelectorAll('.card'); const n=cs.length; cs.forEach((e,i)=>e.style.setProperty('--fi',(i-(n-1)/2).toFixed(2))); }
     // spec 009: the drawn card's slot stays empty while the card flies in, then it glows briefly
     const f=this.ui.fresh&&this.ui.fresh.until>Date.now()?this.ui.fresh.uid:null;
     for(const [uid,cls] of [[this.ui.landing,'landing'],[f,'fresh-card']]){ if(uid==null) continue; const e=$('#hand').querySelector(`.card[data-uid="${uid}"]`); if(e) e.classList.add(cls); }
