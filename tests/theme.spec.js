@@ -153,6 +153,8 @@ for (const [name, opts] of [['1366x768', { viewport: { width: 1366, height: 768 
     const ctx = await browser.newContext(opts);
     const page = await ctx.newPage();
     await page.goto('/');
+    // the menu dialog fades in; measure once its entry animation is done, not mid-fade
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect.getComputedTiming().iterations !== Infinity).map((a) => a.finished)));
     expect(await page.evaluate(auditContrast), 'menu').toEqual([]);
     await startMatch(page);
     expect(await page.evaluate(auditContrast), 'match').toEqual([]);
@@ -172,3 +174,38 @@ for (const [name, opts] of [['1366x768', { viewport: { width: 1366, height: 768 
     await ctx.close();
   });
 }
+
+// The gear in the top bar opens Settings, where the two looks are Rumble (the Arcade theme) and Classic.
+test('the settings button switches between Rumble and Classic during a match', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/');
+  await startMatch(page, 2);
+  const gear = page.getByRole('button', { name: 'Settings' });
+  await expect(gear).toBeVisible();
+  await gear.click();
+  const dlg = page.locator('#settings');
+  await expect(dlg).toBeVisible();
+  const rumble = dlg.getByRole('radio', { name: /Rumble/ });
+  const classic = dlg.getByRole('radio', { name: /Classic/ });
+  await expect(rumble).toHaveAttribute('aria-checked', 'true');
+
+  await classic.click();
+  expect(await themeOf(page)).toEqual({ attr: 'classic', panel: CLASSIC_PANEL, stored: 'classic' });
+  await expect(classic).toHaveAttribute('aria-checked', 'true');
+  await expect(rumble).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('#themeSelect')).toHaveValue('classic');   // the menu picker stays in step
+
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(dlg).toBeHidden();
+  await expect(gear).toBeFocused();
+  expect(await page.evaluate(() => window.__gb.Game.s.phase)).not.toBe('roll');   // the match carried on untouched
+
+  await gear.click();
+  await rumble.click();
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+  expect(await themeOf(page)).toEqual({ attr: 'arcade', panel: ARCADE_PANEL, stored: 'arcade' });
+  await page.reload();
+  expect((await themeOf(page)).attr).toBe('arcade');
+  expect(errors).toEqual([]);
+});
