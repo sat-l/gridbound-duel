@@ -483,6 +483,19 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 .menu-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 /* main menu header: title + the theme picker (spec 011) */
 .menu-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+/* settings dialog (theme switch): opened from the gear in the top bar */
+#settings{z-index:58}
+.settings-dialog{width:min(460px,100%)}
+.icon-btn{display:inline-grid;place-items:center;padding-inline:8px}
+.icon-btn svg{display:block}
+.theme-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 18px}
+.theme-choice{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px;border-radius:14px;background:var(--inset);border:2px solid var(--line2);color:var(--text);text-align:left;font-size:14px;outline:var(--olw) solid var(--ol)}
+.theme-choice b{font-family:var(--font-d);font-size:17px;font-weight:700}
+.theme-choice small{color:var(--muted);font-size:12px}
+.theme-choice[aria-checked="true"]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold),0 0 18px -4px var(--gold)}
+.theme-choice .sw{width:100%;height:56px;border-radius:10px;margin-bottom:4px;border:2px solid #0008}
+.sw-arcade{background:linear-gradient(90deg,#ffc61a 0 22%,transparent 22%) 10px 10px/40% 14px no-repeat,linear-gradient(90deg,#5a4de0 0 100%) 10px 32px/30% 14px no-repeat,linear-gradient(135deg,#4a3be0,#30288f 55%,#8a2bb5)}
+.sw-classic{background:linear-gradient(90deg,#d9a845 0 22%,transparent 22%) 10px 10px/40% 14px no-repeat,linear-gradient(90deg,#2b1e14 0 100%) 10px 32px/30% 14px no-repeat,linear-gradient(135deg,#3a2412,#22170f 55%,#140d08)}
 .theme-pick{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--muted);margin-top:6px}
 .theme-pick select{background:var(--field);border:1px solid var(--line2);color:var(--text);border-radius:9px;padding:6px 8px;font-size:13px;font-weight:700;min-height:32px;outline:var(--olw) solid var(--ol)}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.18em;color:var(--muted);font-weight:700;text-align:center}
@@ -705,6 +718,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
       <span class="chip"><span class="dot off" id="netDot"></span><span id="netText">Offline</span></span>
       <span class="chip">Players <b id="playersChip">2</b></span>
       <button class="btn sm details-btn" id="detailsBtn" type="button" aria-expanded="false">Details</button>
+      <button class="btn sm icon-btn" id="settingsBtn" type="button" aria-label="Settings" title="Settings" aria-haspopup="dialog" aria-controls="settings"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <button class="btn sm" id="menuBtn" type="button">Main menu</button>
     </div>
   </header>
@@ -766,7 +780,7 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
 
 <div class="overlay" id="menu">
   <div class="dialog">
-    <div class="menu-head"><h2>Gridbound Duel</h2><label class="theme-pick" for="themeSelect">Theme <select id="themeSelect"><option value="arcade">Arcade</option><option value="classic">Classic</option></select></label></div>
+    <div class="menu-head"><h2>Gridbound Duel</h2><label class="theme-pick" for="themeSelect">Theme <select id="themeSelect"><option value="arcade">Rumble</option><option value="classic">Classic</option></select></label></div>
     <p>Roll, move and outplay your rivals on a permanent 8×8 battlefield. Up to 4 players, any mix of humans and bots. Last one standing wins.</p>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="local" class="on">This device</button>
@@ -815,6 +829,17 @@ button:focus-visible,.tile:focus-visible,.card:focus-visible,input:focus-visible
   </div>
 </div>
 
+<div class="overlay" id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="dialog settings-dialog">
+    <h2 id="settingsTitle">Settings</h2>
+    <p>Pick a look. It only changes colours and fonts, and is saved on this device.</p>
+    <div class="theme-choices" role="radiogroup" aria-label="Look">
+      <button type="button" role="radio" class="theme-choice" data-theme-choice="arcade" aria-checked="false"><span class="sw sw-arcade" aria-hidden="true"></span><b>Rumble</b><small>Bright arena colours</small></button>
+      <button type="button" role="radio" class="theme-choice" data-theme-choice="classic" aria-checked="false"><span class="sw sw-classic" aria-hidden="true"></span><b>Classic</b><small>The original war table</small></button>
+    </div>
+    <div class="menu-actions"><button class="btn primary" id="settingsDone" type="button">Done</button></div>
+  </div>
+</div>
 <div class="overlay" id="modal" hidden>
   <div class="dialog">
     <h2 id="modalTitle"></h2>
@@ -2808,8 +2833,21 @@ const Theme={
   KEY:'gbd-theme', LIST:['arcade','classic'],
   get(){ return document.documentElement.dataset.theme==='classic'?'classic':'arcade'; },
   set(t){ t=this.LIST.includes(t)?t:'arcade'; document.documentElement.dataset.theme=t; try{ localStorage.setItem(this.KEY,t); }catch(e){}
-    const sel=$('#themeSelect'); if(sel&&sel.value!==t) sel.value=t; },
-  init(){ const sel=$('#themeSelect'); sel.value=this.get(); sel.addEventListener('change',()=>this.set(sel.value)); }
+    const sel=$('#themeSelect'); if(sel&&sel.value!==t) sel.value=t; this.sync(); },
+  NAMES:{arcade:'Rumble',classic:'Classic'},
+  sync(){ const t=this.get(); document.querySelectorAll('[data-theme-choice]').forEach(b=>b.setAttribute('aria-checked',String(b.dataset.themeChoice===t))); },
+  // the gear in the top bar opens a small settings dialog with the two looks
+  open(){ const o=$('#settings'); this.sync(); this._back=document.activeElement; o.hidden=false;
+    const on=o.querySelector('[aria-checked="true"]'); (on||$('#settingsDone')).focus(); },
+  close(){ const o=$('#settings'); if(o.hidden) return; o.hidden=true; const b=this._back; this._back=null; if(b&&b.focus&&document.contains(b)) b.focus(); },
+  init(){ const sel=$('#themeSelect'); sel.value=this.get(); sel.addEventListener('change',()=>this.set(sel.value));
+    const o=$('#settings');
+    $('#settingsBtn').addEventListener('click',()=>this.open());
+    $('#settingsDone').addEventListener('click',()=>this.close());
+    o.addEventListener('click',e=>{ if(e.target===o) this.close(); });
+    o.addEventListener('keydown',e=>{ if(e.key==='Escape'){ e.stopPropagation(); this.close(); } });
+    o.querySelectorAll('[data-theme-choice]').forEach(b=>b.addEventListener('click',()=>this.set(b.dataset.themeChoice)));
+    this.sync(); }
 };
 UI.init();
 Theme.init();
