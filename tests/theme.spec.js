@@ -96,9 +96,10 @@ for (const [name, opts] of [['1366x768', { viewport: { width: 1366, height: 768 
 }
 
 // WCAG AA on the Arcade theme: >= 4.5:1 for body text, >= 3:1 for large text (24 px, or 18.66 px bold).
-// Each text element is measured against every colour stop of the backgrounds behind it (worst case);
-// text drawn with a solid dark outline is measured against that outline. Disabled controls are exempt.
-function auditContrast() {
+// Each text element is measured against every colour stop of the backgrounds behind it (worst case).
+// No exemption for outlined or shadowed text. Disabled controls are exempt.
+// Returns the failures and how many elements matching `track` were measured (to prove they were covered).
+function auditContrast(track) {
   const parse = (c) => {
     const k = c.match(/color\(srgb ([^)]+)\)/);
     const p = (k ? k[1] : (c.match(/rgba?\(([^)]+)\)/) || [])[1] || '').split(/[ ,/]+/).filter(Boolean).map(Number);
@@ -125,6 +126,7 @@ function auditContrast() {
     return cands;
   };
   const fails = [];
+  let tracked = 0;
   for (const el of document.querySelectorAll('body *')) {
     if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
     if (el.closest('[hidden],script,style,option,:disabled,.dis,.dead') || el.classList.contains('coord')) continue;   // .coord: decorative tile watermark
@@ -137,14 +139,13 @@ function auditContrast() {
     const fs = parseFloat(cs.fontSize), fw = parseInt(cs.fontWeight, 10);
     const need = fs >= 24 || (fs >= 18.66 && fw >= 700) ? 3 : 4.5;
     const fg = parse(cs.color);
-    const parts = cs.textShadow === 'none' ? [] : cs.textShadow.split(/,(?![^(]*\))/);
-    const outline = parts.filter((p) => / 0px$/.test(p.trim())).length >= 4 ? parse(parts[0]) : null;
     let worst = 99;
-    for (const b of outline ? [outline] : backgrounds(el)) worst = Math.min(worst, ratio(fg.a < 1 ? over(fg, b) : fg, b));
+    if (track && el.matches(track)) tracked++;
+    for (const b of backgrounds(el)) worst = Math.min(worst, ratio(fg.a < 1 ? over(fg, b) : fg, b));
     worst = 1 + (worst - 1) * op;
     if (worst < need) fails.push(`${el.tagName.toLowerCase()}.${[...el.classList].join('.')} "${el.textContent.trim().slice(0, 24)}" ${worst.toFixed(2)} < ${need}`);
   }
-  return fails;
+  return track ? { fails, tracked } : fails;
 }
 
 for (const [name, opts] of [['1366x768', { viewport: { width: 1366, height: 768 } }], ['iPhone 13', devices['iPhone 13']], ['Pixel 7', devices['Pixel 7']]]) {
@@ -155,6 +156,16 @@ for (const [name, opts] of [['1366x768', { viewport: { width: 1366, height: 768 
     expect(await page.evaluate(auditContrast), 'menu').toEqual([]);
     await startMatch(page);
     expect(await page.evaluate(auditContrast), 'match').toEqual([]);
+    if (name === '1366x768') {
+      // seat initials on seat colours: the turn strip's order chips, player avatars and board tokens, all four seats
+      const seats = await page.evaluate(auditContrast, '[data-region="turn"] .order span, .pp .avatar, .piece .tok .g');
+      expect(seats.fails, 'seat initials').toEqual([]);
+      expect(seats.tracked).toBeGreaterThanOrEqual(12);
+      // end screen (seat names in seat colours)
+      await page.evaluate(() => { const { Game, UI } = window.__gb; Game.s.winner = 0; Game.s.over = true; UI.showEnd(); });
+      expect(await page.evaluate(auditContrast), 'end screen').toEqual([]);
+      await page.evaluate(() => { window.__gb.Game.s.over = false; document.getElementById('endScreen').hidden = true; });
+    }
     await page.locator('[data-region="hand"] .card').first().click();
     await page.waitForTimeout(300);
     expect(await page.evaluate(auditContrast), 'card selected / sheet open').toEqual([]);
